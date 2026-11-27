@@ -1,5 +1,6 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:dart_eval/dart_eval_bridge.dart';
+import 'package:dart_eval/src/eval/compiler/extension.dart';
 import 'package:dart_eval/src/eval/compiler/util.dart';
 import 'package:dart_eval/src/eval/compiler/errors.dart';
 
@@ -36,15 +37,19 @@ class DeclarationOrBridge<T extends Declaration, R extends BridgeDeclaration> {
       } else if (bridge is BridgeFunctionDeclaration) {
         /// This is simple, directly yield the function name
         return [bridge.name];
+      } else if (bridge is BridgeExtensionDef) {
+        return [bridgeExtensionVisibleName(bridge)];
       }
     }
     final declaration = d.declaration!;
     if (declaration is ClassDeclaration) {
-      return [declaration.namePart.toString()];
+      return [declaration.namePart.typeName.lexeme];
     } else if (declaration is EnumDeclaration) {
-      return [declaration.namePart.toString()];
+      return [declaration.namePart.typeName.lexeme];
     } else if (declaration is FunctionDeclaration) {
       return [declaration.name.toString()];
+    } else if (declaration is ExtensionDeclaration) {
+      return [extensionNameOf(declaration)];
     } else if (declaration is TopLevelVariableDeclaration) {
       /// Top-level variable declaration
       return declaration.variables.variables.map((v) => v.name.lexeme).toList();
@@ -69,7 +74,7 @@ class DeclarationOrBridge<T extends Declaration, R extends BridgeDeclaration> {
         final declaration = d.declaration!;
 
         if (declaration is ClassDeclaration) {
-          final dName = declaration.namePart.toString();
+          final dName = declaration.namePart.typeName.lexeme;
 
           /// First yield the declaration itself
           yield Pair(dName, d);
@@ -89,7 +94,7 @@ class DeclarationOrBridge<T extends Declaration, R extends BridgeDeclaration> {
             }
           }
         } else if (declaration is EnumDeclaration) {
-          final dName = declaration.namePart.toString();
+          final dName = declaration.namePart.typeName.lexeme;
 
           /// First yield the declaration itself
           yield Pair(dName, d);
@@ -117,6 +122,8 @@ class DeclarationOrBridge<T extends Declaration, R extends BridgeDeclaration> {
           final dName = declaration.name.toString();
 
           yield Pair(dName, d);
+        } else if (declaration is ExtensionDeclaration) {
+          yield Pair(extensionNameOf(declaration), d);
         } else {
           throw CompileError('Unsupported!');
         }

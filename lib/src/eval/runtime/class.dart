@@ -137,7 +137,16 @@ class $InstanceImpl implements $Instance {
     $Value? target,
     List<$Value?> args,
   ) {
-    return $String('object Object');
+    var name = 'Object';
+    if (target is $InstanceImpl) {
+      final id = target.evalClass.delegatedType;
+      for (final library in runtime.typeIds.values) {
+        for (final entry in library.entries) {
+          if (entry.value == id) name = entry.key;
+        }
+      }
+    }
+    return $String("Instance of '$name'");
   }
 
   @override

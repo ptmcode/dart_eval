@@ -4,11 +4,13 @@ import 'package:dart_eval/dart_eval_bridge.dart';
 import 'package:dart_eval/src/eval/compiler/builtins.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
 import 'package:dart_eval/src/eval/compiler/errors.dart';
+import 'package:dart_eval/src/eval/compiler/extension.dart';
 import 'package:dart_eval/src/eval/compiler/expression/function.dart';
 import 'package:dart_eval/src/eval/compiler/helpers/argument_list.dart';
 import 'package:dart_eval/src/eval/compiler/helpers/closure.dart';
 import 'package:dart_eval/src/eval/compiler/helpers/equality.dart';
 import 'package:dart_eval/src/eval/compiler/helpers/invoke.dart';
+import 'package:dart_eval/src/eval/compiler/helpers/type_args.dart';
 import 'package:dart_eval/src/eval/compiler/macros/branch.dart';
 import 'package:dart_eval/src/eval/compiler/offset_tracker.dart';
 import 'package:dart_eval/src/eval/compiler/statement/statement.dart';
@@ -21,6 +23,32 @@ import '../util.dart';
 import 'expression.dart';
 import 'identifier.dart';
 
+/// The receiver of a call inside a cascade section, `..b.c()` or
+/// `..b.c.d()`: a chain of property reads that starts at the cascade target.
+Variable _cascadedReceiver(
+  CompilerContext ctx,
+  Expression target,
+  Variable cascadeTarget,
+) {
+  if (target is PropertyAccess) {
+    final inner = target.target == null || target.isCascaded
+        ? cascadeTarget
+        : _cascadedReceiver(ctx, target.target!, cascadeTarget);
+    return inner.getProperty(ctx, target.propertyName.name);
+  }
+  if (target is PrefixedIdentifier) {
+    return _cascadedReceiver(
+      ctx,
+      target.prefix,
+      cascadeTarget,
+    ).getProperty(ctx, target.identifier.name);
+  }
+  if (target is SimpleIdentifier) {
+    return cascadeTarget.getProperty(ctx, target.name);
+  }
+  return compileExpression(target, ctx);
+}
+
 Variable compileMethodInvocation(
   CompilerContext ctx,
   MethodInvocation e, {
@@ -29,7 +57,10 @@ Variable compileMethodInvocation(
 }) {
   Variable? L = cascadeTarget;
   var isPrefix = false;
-  if (e.target != null && cascadeTarget == null) {
+  if (e.target != null && cascadeTarget != null) {
+    // `a..b.c()`: the call's receiver is a member of the cascade target.
+    L = _cascadedReceiver(ctx, e.target!, cascadeTarget);
+  } else if (e.target != null && cascadeTarget == null) {
     try {
       L = compileExpression(e.target!, ctx);
     } on PrefixError {
@@ -65,6 +96,14 @@ Variable compileMethodInvocation(
       return out;
     }
     return _invokeWithTarget(ctx, L, e);
+  }
+  if (!isPrefix && ctx.currentExtension != null) {
+    // Unqualified call inside an extension member: a member of the receiver.
+    final name = e.methodName.name;
+    if (ctx.lookupLocal(name) == null &&
+        !(ctx.visibleDeclarations[ctx.library]?.containsKey(name) ?? false)) {
+      return _invokeWithTarget(ctx, ctx.lookupLocal('#this')!, e);
+    }
   }
   final method = isPrefix
       ? compilePrefixedIdentifier(
@@ -141,6 +180,7 @@ Variable compileMethodInvocation(
 
   final resolveGenerics = <String, TypeRef>{};
   var isConstructor = false;
+  var genericReturn = false;
 
   if (dec0.isBridge) {
     final bridge = dec0.bridge;
@@ -161,6 +201,7 @@ Variable compileMethodInvocation(
       fnDescriptor,
       before: L != null ? [L] : [],
     );
+    pushBridgeTypeArguments(ctx, fnDescriptor, e.typeArguments);
 
     args = argsPair.first;
     namedArgs = argsPair.second;
@@ -218,6 +259,9 @@ Variable compileMethodInvocation(
       final g = resolveGenerics[returnAnnotation.name.value()];
       if (g != null) {
         mReturnType = AlwaysReturnType(g, returnAnnotation.question != null);
+        // The callee returns `T` as a boxed (dynamic) value even when T is
+        // inferred as an int or a list at this call site.
+        genericReturn = true;
       }
     }
     args = argsPair.first;
@@ -271,6 +315,7 @@ Variable compileMethodInvocation(
   final returnType = mReturnType.type?.copyWith(
     boxed:
         dec0.isBridge ||
+        genericReturn ||
         !(mReturnType.type?.isUnboxedAcrossFunctionBoundaries ?? false),
   );
 
@@ -288,6 +333,17 @@ Variable _invokeWithTarget(
   Variable L,
   MethodInvocation e,
 ) {
+  final extensionMember = findExtensionMember(ctx, L.type, e.methodName.name);
+  if (extensionMember != null) {
+    return compileExtensionMethodCall(
+      ctx,
+      extensionMember,
+      L,
+      e.argumentList,
+      e,
+    );
+  }
+
   AlwaysReturnType? mReturnType;
 
   DeclarationOrBridge<ClassMember, BridgeDeclaration>? dec0;
@@ -301,13 +357,15 @@ Variable _invokeWithTarget(
   if (knownMethod != null &&
       L.type != CoreTypes.type.ref(ctx) &&
       L.type != CoreTypes.dynamic.ref(ctx)) {
+    final target = L.boxIfNeeded(ctx);
     argsPair = compileArgumentListWithKnownMethodArgs(
       ctx,
       e.argumentList,
       knownMethod.args,
       knownMethod.namedArgs,
+      before: [target],
     );
-    return L.invoke(ctx, e.methodName.name, []).result;
+    return target.invoke(ctx, e.methodName.name, [], pushTarget: false).result;
   }
 
   if (L.type == CoreTypes.type.ref(ctx) && L.concreteTypes.length == 1) {
@@ -322,6 +380,12 @@ Variable _invokeWithTarget(
     isStatic = false;
   }
 
+  // Pushed first, ahead of the arguments: an interpreted subclass of a bridge
+  // class reads it as `this`; native methods get it stripped by the runtime.
+  final boxedTarget = dec0?.isBridge == true && !isStatic
+      ? L.boxIfNeeded(ctx)
+      : null;
+
   if (dec0?.isBridge == true) {
     final br = dec0!.bridge!;
     final fd = br is BridgeMethodDef
@@ -331,8 +395,9 @@ Variable _invokeWithTarget(
       ctx,
       e.argumentList,
       fd,
-      before: [],
+      before: [?boxedTarget],
     );
+    pushBridgeTypeArguments(ctx, fd, e.typeArguments);
   } else if (L.type == CoreTypes.dynamic.ref(ctx)) {
     argsPair = compileArgumentListWithDynamic(ctx, e.argumentList, before: [L]);
   } else {
@@ -394,7 +459,7 @@ Variable _invokeWithTarget(
     ctx.offsetTracker.setOffset(loc, offset);
   } else {
     final op = InvokeDynamic.make(
-      L.boxIfNeeded(ctx).scopeFrameOffset,
+      (boxedTarget ?? L.boxIfNeeded(ctx)).scopeFrameOffset,
       ctx.constantPool.addOrGet(e.methodName.name),
     );
     ctx.pushOp(op, InvokeDynamic.len(op));

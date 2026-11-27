@@ -50,6 +50,10 @@ void compileVariableDeclarationList(
       }
       if (res.name != null) {
         final type0 = type ?? res.type;
+        // The copy's representation follows its type, whatever the source's is.
+        res = type0.isUnboxedAcrossFunctionBoundaries
+            ? res.unboxIfNeeded(ctx)
+            : res.boxIfNeeded(ctx);
         var v = Variable.alloc(
           ctx,
           type0.isUnboxedAcrossFunctionBoundaries

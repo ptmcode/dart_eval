@@ -17,8 +17,11 @@ Variable compileConditionalExpression(
   ConditionalExpression e, [
   TypeRef? boundType,
 ]) {
-  ctx.setLocal('#conditional', BuiltinValue().push(ctx));
-  final vRef = IdentifierReference(null, '#conditional');
+  // Unique per expression: a nested conditional would otherwise shadow the
+  // outer one's result slot.
+  final slotName = '#conditional@${e.offset}';
+  ctx.setLocal(slotName, BuiltinValue().push(ctx));
+  final vRef = IdentifierReference(null, slotName);
   final types = <TypeRef>{?boundType};
 
   macroBranch(

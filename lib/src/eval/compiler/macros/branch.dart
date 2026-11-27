@@ -49,7 +49,12 @@ StatementInfo macroBranch(
   if (!resolveStateToThen) {
     ctx.resolveBranchStateDiscontinuity(initialState);
   } else {
-    initialState = ctx.saveState();
+    // Both branches end in the state the then-branch left; the else-branch
+    // still starts from the state before the branch, so compile it against
+    // that and convert its end state to the then-branch's.
+    final thenEndState = ctx.saveState();
+    if (elseBranch != null) ctx.restoreBoxingState(initialState);
+    initialState = thenEndState;
   }
 
   int? rewriteOut;

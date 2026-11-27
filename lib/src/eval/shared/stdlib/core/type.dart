@@ -13,6 +13,13 @@ class $Type implements $Instance, Type {
 
   final $Instance _superclass;
 
+  /// The runtime type id a `$Type` argument stands for, or null when [value]
+  /// is not a type value (or is null). It is the same id space as
+  /// `$Instance.$getRuntimeType` and `Runtime.isSubtypeOf`. See
+  /// `BridgeGenericParam.passTypeArgument`.
+  static int? runtimeTypeId($Value? value) =>
+      value is $TypeImpl ? value._typeId : null;
+
   @override
   final Type $value;
 

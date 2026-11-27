@@ -79,6 +79,24 @@ class IdentifierReference implements Reference {
             CoreTypes.dynamic.ref(ctx);
       }
 
+      for (final accessor in forSet ? const ['*s', '*g'] : const ['*g']) {
+        final acc = ctx
+            .topLevelDeclarationsMap[ctx
+                .library]?['${ctx.currentClassName!}.$name$accessor']
+            ?.declaration;
+        if (acc is MethodDeclaration) {
+          final annotation = accessor == '*g'
+              ? acc.returnType
+              : switch (acc.parameters?.parameters.firstOrNull) {
+                  RegularFormalParameter(:final type) => type,
+                  _ => null,
+                };
+          return annotation == null
+              ? CoreTypes.dynamic.ref(ctx)
+              : TypeRef.fromAnnotation(ctx, ctx.library, annotation);
+        }
+      }
+
       final staticDeclaration = resolveStaticDeclaration(
         ctx,
         ctx.library,
@@ -94,6 +112,24 @@ class IdentifierReference implements Reference {
           final name = '${ctx.currentClassName!}.${staticDec.name.lexeme}';
           return ctx.topLevelVariableInferredTypes[ctx.library]![name]!;
         }
+      }
+    }
+
+    if (_isImplicitEnumMember(ctx, name)) {
+      return name == 'index'
+          ? CoreTypes.int.ref(ctx)
+          : CoreTypes.string.ref(ctx);
+    }
+    if (_isImplicitExtensionMember(ctx, name)) {
+      try {
+        return TypeRef.lookupFieldType(
+              ctx,
+              ctx.lookupLocal('#this')!.type,
+              name,
+            ) ??
+            CoreTypes.dynamic.ref(ctx);
+      } on CompileError {
+        return CoreTypes.dynamic.ref(ctx);
       }
     }
 
@@ -119,6 +155,20 @@ class IdentifierReference implements Reference {
       // If the object is a class name, access static fields
       if (object!.type == CoreTypes.type.ref(ctx)) {
         final classType = object!.concreteTypes[0].resolveTypeChain(ctx);
+        final setter = ctx
+            .topLevelDeclarationsMap[classType
+                .file]?['${classType.name}.$name*s']
+            ?.declaration;
+        if (setter is MethodDeclaration) {
+          return _callStaticAccessor(
+            ctx,
+            classType.file,
+            classType.name,
+            name,
+            setter,
+            value,
+          );
+        }
         final fqName = '${classType.name}.$name';
         final type =
             ctx.topLevelVariableInferredTypes[classType.file]![fqName]!;
@@ -227,6 +277,49 @@ class IdentifierReference implements Reference {
       }
     }
 
+    // A static field of the enclosing class, written without the class name.
+    if (ctx.currentClass != null) {
+      final staticDeclaration = resolveStaticDeclaration(
+        ctx,
+        ctx.library,
+        ctx.currentClassName!,
+        name,
+      )?.declaration;
+      final staticSetter = ctx
+          .topLevelDeclarationsMap[ctx
+              .library]?['${ctx.currentClassName!}.$name*s']
+          ?.declaration;
+      if (staticSetter is MethodDeclaration) {
+        return _callStaticAccessor(
+          ctx,
+          ctx.library,
+          ctx.currentClassName!,
+          name,
+          staticSetter,
+          value,
+        );
+      }
+      if (staticDeclaration is VariableDeclaration) {
+        final fqName = '${ctx.currentClassName!}.$name';
+        final type = ctx.topLevelVariableInferredTypes[ctx.library]![fqName]!;
+        final gIndex = ctx.topLevelGlobalIndices[ctx.library]![fqName]!;
+        if (!value.type.isAssignableTo(ctx, type)) {
+          throw CompileError(
+            'Cannot assign value of type ${value.type} to field "$name" of type $type',
+            source,
+          );
+        }
+        final formatted = type.boxed
+            ? value.boxIfNeeded(ctx, source)
+            : value.unboxIfNeeded(ctx);
+        ctx.pushOp(
+          SetGlobal.make(gIndex, formatted.scopeFrameOffset),
+          SetGlobal.LEN,
+        );
+        return formatted;
+      }
+    }
+
     final declaration =
         ctx.visibleDeclarations[ctx.library]![name] ??
         (throw CompileError('Could not find declaration "$name"', source));
@@ -235,12 +328,20 @@ class IdentifierReference implements Reference {
     final decl = declarationValue.declaration!;
 
     if (decl is VariableDeclaration) {
-      //final type = ctx
-      //    .topLevelVariableInferredTypes[_decl.sourceLib]![decl.name.lexeme]!;
+      final type =
+          ctx.topLevelVariableInferredTypes[declarationValue.sourceLib]?[decl
+              .name
+              .lexeme];
       final gIndex =
           ctx.topLevelGlobalIndices[declarationValue.sourceLib]![decl
               .name
               .lexeme]!;
+      // Globals hold values boxed or not according to their declared type.
+      if (type != null) {
+        value = type.boxed
+            ? value.boxIfNeeded(ctx, source)
+            : value.unboxIfNeeded(ctx);
+      }
       ctx.pushOp(SetGlobal.make(gIndex, value.scopeFrameOffset), SetGlobal.LEN);
       return value;
     }
@@ -314,6 +415,20 @@ class IdentifierReference implements Reference {
               source,
             );
           }
+        }
+        final getter = ctx
+            .topLevelDeclarationsMap[classType
+                .file]?['${classType.name}.$name*g']
+            ?.declaration;
+        if (getter is MethodDeclaration) {
+          return _callStaticAccessor(
+            ctx,
+            classType.file,
+            classType.name,
+            name,
+            getter,
+            null,
+          );
         }
         final fqName = '${classType.name}.$name';
         final cls = ctx.topLevelVariableInferredTypes[classType.file];
@@ -456,6 +571,20 @@ class IdentifierReference implements Reference {
         name,
       );
 
+      final staticGetter = ctx
+          .topLevelDeclarationsMap[ctx
+              .library]?['${ctx.currentClassName!}.$name*g']
+          ?.declaration;
+      if (staticGetter is MethodDeclaration) {
+        return _callStaticAccessor(
+          ctx,
+          ctx.library,
+          ctx.currentClassName!,
+          name,
+          staticGetter,
+          null,
+        );
+      }
       if (staticDeclaration != null && staticDeclaration.declaration != null) {
         final staticDec = staticDeclaration.declaration!;
         if (staticDec is MethodDeclaration) {
@@ -479,6 +608,11 @@ class IdentifierReference implements Reference {
           return Variable.alloc(ctx, type);
         }
       }
+    }
+
+    if (_isImplicitEnumMember(ctx, name) ||
+        _isImplicitExtensionMember(ctx, name)) {
+      return ctx.lookupLocal('#this')!.getProperty(ctx, name);
     }
 
     final declaration =
@@ -729,7 +863,10 @@ class IndexedReference implements Reference {
       }
 
       final list = _variable.unboxIfNeeded(ctx);
-      final elementType = list.type.specifiedTypeArgs[0];
+      _index = _index.unboxIfNeeded(ctx);
+      final elementType = list.type.specifiedTypeArgs.isEmpty
+          ? CoreTypes.dynamic.ref(ctx).copyWith(boxed: true)
+          : list.type.specifiedTypeArgs[0];
       var formattedValue = value;
       if (elementType.boxed) {
         formattedValue = formattedValue.boxIfNeeded(ctx, source);
@@ -740,7 +877,7 @@ class IndexedReference implements Reference {
         ListSetIndexed.make(
           list.scopeFrameOffset,
           _index.scopeFrameOffset,
-          value.scopeFrameOffset,
+          formattedValue.scopeFrameOffset,
         ),
         IndexList.LEN,
       );
@@ -758,6 +895,45 @@ class IndexedReference implements Reference {
     return null;
   }
 }
+
+/// A name used inside an extension member that is neither a local nor a
+/// declaration: a member of the receiver (or of the extension) read through
+/// the implicit `this`.
+bool _isImplicitExtensionMember(CompilerContext ctx, String name) =>
+    ctx.currentExtension != null &&
+    ctx.lookupLocal(name) == null &&
+    !(ctx.visibleDeclarations[ctx.library]?.containsKey(name) ?? false);
+
+/// Calls the static getter ([value] is null) or setter of a class.
+Variable _callStaticAccessor(
+  CompilerContext ctx,
+  int file,
+  String className,
+  String name,
+  MethodDeclaration decl,
+  Variable? value,
+) {
+  if (value != null) {
+    final boxed = value.boxIfNeeded(ctx);
+    ctx.pushOp(PushArg.make(boxed.scopeFrameOffset), PushArg.LEN);
+  }
+  final key = '$className.$name${value == null ? '*g' : '*s'}';
+  final offset = DeferredOrOffset(file: file, name: key);
+  final loc = ctx.pushOp(Call.make(-1), Call.length);
+  ctx.offsetTracker.setOffset(loc, offset);
+  ctx.pushOp(PushReturnValue.make(), PushReturnValue.LEN);
+  final returnType = value != null || decl.returnType == null
+      ? CoreTypes.dynamic.ref(ctx)
+      : TypeRef.fromAnnotation(ctx, file, decl.returnType!);
+  final result = Variable.alloc(ctx, returnType.copyWith(boxed: true));
+  return value ?? result;
+}
+
+/// `name` and `index` read inside an enum's own members.
+bool _isImplicitEnumMember(CompilerContext ctx, String name) =>
+    ctx.currentClass is EnumDeclaration &&
+    (name == 'name' || name == 'index') &&
+    ctx.lookupLocal('#this') != null;
 
 Variable _declarationToVariable(
   DeclarationOrBridge decOrBridge,
@@ -850,18 +1026,21 @@ Variable _declarationToVariable(
       decl,
     );
     final DeferredOrOffset offset;
+    // `name` is already `Class.` when a subclass without an explicit
+    // constructor reaches for the implicit default constructor.
+    final ctorName = name.endsWith('.') ? name : '$name.';
 
     if (ctx.topLevelDeclarationPositions[decOrBridge.sourceLib]?.containsKey(
-          '$name.',
+          ctorName,
         ) ??
         false) {
       offset = DeferredOrOffset(
         file: decOrBridge.sourceLib,
         offset:
-            ctx.topLevelDeclarationPositions[decOrBridge.sourceLib]!['$name.'],
+            ctx.topLevelDeclarationPositions[decOrBridge.sourceLib]![ctorName],
       );
     } else {
-      offset = DeferredOrOffset(file: decOrBridge.sourceLib, name: '$name.');
+      offset = DeferredOrOffset(file: decOrBridge.sourceLib, name: ctorName);
     }
 
     ctx.pushOp(
@@ -908,7 +1087,7 @@ Variable _declarationToVariable(
     final cls = decl.parent;
     String? className;
     if (cls is ClassDeclaration) {
-      className = cls.namePart.toString();
+      className = cls.namePart.typeName.lexeme;
     } else {
       throw CompileError('Unsupported!');
     }
@@ -952,18 +1131,21 @@ StaticDispatch? _declarationToStaticDispatch(
     decl as ClassDeclaration;
 
     final DeferredOrOffset offset;
+    // `name` is already `Class.` when a subclass without an explicit
+    // constructor reaches for the implicit default constructor.
+    final ctorName = name.endsWith('.') ? name : '$name.';
 
     if (ctx.topLevelDeclarationPositions[decOrBridge.sourceLib]?.containsKey(
-          '$name.',
+          ctorName,
         ) ??
         false) {
       offset = DeferredOrOffset(
         file: decOrBridge.sourceLib,
         offset:
-            ctx.topLevelDeclarationPositions[decOrBridge.sourceLib]!['$name.'],
+            ctx.topLevelDeclarationPositions[decOrBridge.sourceLib]![ctorName],
       );
     } else {
-      offset = DeferredOrOffset(file: decOrBridge.sourceLib, name: '$name.');
+      offset = DeferredOrOffset(file: decOrBridge.sourceLib, name: ctorName);
     }
 
     final rt = AlwaysReturnType(

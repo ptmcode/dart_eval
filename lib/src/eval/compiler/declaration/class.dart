@@ -2,6 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
 import 'package:dart_eval/src/eval/compiler/declaration/constructor.dart';
 import 'package:dart_eval/src/eval/compiler/declaration/declaration.dart';
+import 'package:dart_eval/src/eval/compiler/declaration/mixin.dart';
 import 'package:dart_eval/src/eval/compiler/type.dart';
 
 void compileClassDeclaration(
@@ -11,7 +12,7 @@ void compileClassDeclaration(
 }) {
   final $runtimeType =
       ctx.typeRefIndexMap[TypeRef.lookupDeclaration(ctx, ctx.library, d)];
-  final clsName = d.namePart.toString();
+  final clsName = d.namePart.typeName.lexeme;
   ctx.instanceDeclarationPositions[ctx.library]![clsName] = [
     {},
     {},
@@ -32,6 +33,16 @@ void compileClassDeclaration(
       }
     } else {
       m as MethodDeclaration;
+      methods.add(m);
+    }
+  }
+  for (final m in mixinMembersOf(
+    d,
+    (type) => resolveMixinType(ctx.visibleDeclarations[ctx.library]!, type),
+  )) {
+    if (m is FieldDeclaration) {
+      fields.add(m);
+    } else if (m is MethodDeclaration) {
       methods.add(m);
     }
   }

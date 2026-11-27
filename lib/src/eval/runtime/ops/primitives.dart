@@ -28,13 +28,13 @@ class PushConstant implements EvcOp {
 /// Appends an unboxed int32 value to the runtime frame.
 /// See [BoxInt] for boxing it.
 class PushConstantInt implements EvcOp {
-  PushConstantInt(Runtime exec) : _value = exec._readInt32();
+  PushConstantInt(Runtime exec) : _value = exec._readInt64();
 
   PushConstantInt.make(this._value);
 
   final int _value;
 
-  static const int LEN = Evc.BASE_OPLEN + Evc.I32_LEN;
+  static const int LEN = Evc.BASE_OPLEN + Evc.I64_LEN;
 
   // Set value at position to constant
   @override
@@ -46,16 +46,16 @@ class PushConstantInt implements EvcOp {
   String toString() => 'PushConstantInt ($_value)';
 }
 
-/// Appends an unboxed float32 (as Dart double) value to the runtime frame.
+/// Appends an unboxed double value to the runtime frame.
 /// See [BoxDouble] for boxing it.
 class PushConstantDouble implements EvcOp {
-  PushConstantDouble(Runtime exec) : _value = exec._readFloat32();
+  PushConstantDouble(Runtime exec) : _value = exec._readFloat64();
 
   PushConstantDouble.make(this._value);
 
   final double _value;
 
-  static const int LEN = Evc.BASE_OPLEN + Evc.F32_LEN;
+  static const int LEN = Evc.BASE_OPLEN + Evc.F64_LEN;
 
   // Set value at position to constant
   @override
@@ -281,7 +281,11 @@ class BoxList implements EvcOp {
   @override
   void run(Runtime runtime) {
     final reg = _reg;
-    runtime.frame[reg] = $List.wrap(<$Value>[...(runtime.frame[reg] as List)]);
+    // A view, not a copy: the boxed list and the list it was made from are the
+    // same list, so a callee's changes reach the caller.
+    runtime.frame[reg] = $List.wrap(
+      (runtime.frame[reg] as List).cast<$Value>(),
+    );
   }
 
   @override

@@ -204,9 +204,17 @@ class TypeRef {
       );
     }
     typeAnnotation as NamedType;
-    final n = typeAnnotation.name.stringValue ?? typeAnnotation.name.value();
+    final String n =
+        typeAnnotation.name.stringValue ?? typeAnnotation.name.lexeme;
     final unspecifiedType =
         ctx.temporaryTypes[library]?[n] ?? ctx.visibleTypes[library]?[n];
+    if (unspecifiedType == null && _isTypeParameterInScope(typeAnnotation, n)) {
+      // Type parameters (class `Box<T>`, method `T id<T>(T v)`) are erased:
+      // they behave as `dynamic` at run time.
+      return CoreTypes.dynamic
+          .ref(ctx)
+          .copyWith(nullable: typeAnnotation.question != null);
+    }
     if (unspecifiedType == null) {
       throw CompileError(
         'Unknown type $n',
@@ -295,7 +303,7 @@ class TypeRef {
 
       // This looks very similar to ctx.currentClassName but it is not the
       // same.
-      // currentClassName is currentClass.namePart.toString()
+      // currentClassName is currentClass.namePart.typeName.lexeme
       // (used to be currentClass.name.lexeme)
       final name = switch (currentClass) {
         ClassDeclaration() => currentClass.namePart.typeName.stringValue,
@@ -403,8 +411,8 @@ class TypeRef {
     String? prefix,
   }) {
     final name = switch (dec) {
-      ClassDeclaration() => dec.namePart.toString(),
-      EnumDeclaration() => dec.namePart.toString(),
+      ClassDeclaration() => dec.namePart.typeName.lexeme,
+      EnumDeclaration() => dec.namePart.typeName.lexeme,
       Declaration() => throw UnimplementedError(),
     };
 
@@ -549,6 +557,8 @@ class TypeRef {
       }
     } else if (dec.declaration is EnumDeclaration && field == 'index') {
       return CoreTypes.int.ref(ctx);
+    } else if (dec.declaration is EnumDeclaration && field == 'name') {
+      return CoreTypes.string.ref(ctx);
     } else {
       if (forFieldFormal) {
         throw CompileError(
@@ -1344,4 +1354,28 @@ extension Refify on BridgeTypeSpec {
     }
     return res;
   }
+}
+
+/// Whether [name] is a type parameter declared by a declaration enclosing
+/// [node] (class, mixin, enum, extension, function, method, typedef or
+/// generic function type).
+bool _isTypeParameterInScope(AstNode node, String name) {
+  bool declares(TypeParameterList? list) =>
+      list != null && list.typeParameters.any((p) => p.name.lexeme == name);
+  for (AstNode? n = node.parent; n != null; n = n.parent) {
+    final found = switch (n) {
+      ClassDeclaration() => declares(n.namePart.typeParameters),
+      EnumDeclaration() => declares(n.namePart.typeParameters),
+      MixinDeclaration() => declares(n.typeParameters),
+      ExtensionDeclaration() => declares(n.typeParameters),
+      MethodDeclaration() => declares(n.typeParameters),
+      FunctionExpression() => declares(n.typeParameters),
+      GenericFunctionType() => declares(n.typeParameters),
+      GenericTypeAlias() => declares(n.typeParameters),
+      FunctionTypeAlias() => declares(n.typeParameters),
+      _ => false,
+    };
+    if (found) return true;
+  }
+  return false;
 }

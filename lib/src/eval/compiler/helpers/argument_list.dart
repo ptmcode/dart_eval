@@ -11,6 +11,32 @@ import '../type.dart';
 import '../util.dart';
 import '../variable.dart';
 
+/// A super parameter (`super.x`) is passed on to the superclass constructor,
+/// which takes ints, doubles and bools unboxed and everything else boxed.
+Variable _superParamForCallee(
+  CompilerContext ctx,
+  Variable value,
+  FormalParameter calleeParam,
+  int decLibrary,
+  Declaration host,
+) {
+  var paramType = CoreTypes.dynamic.ref(ctx);
+  if (calleeParam is RegularFormalParameter) {
+    final annotation = calleeParam.type;
+    if (annotation != null) {
+      paramType = TypeRef.fromAnnotation(ctx, decLibrary, annotation);
+    }
+  } else if (calleeParam is FieldFormalParameter) {
+    paramType = _resolveFieldFormalType(ctx, decLibrary, calleeParam, host);
+  } else if (calleeParam is SuperFormalParameter) {
+    paramType = resolveSuperFormalType(ctx, decLibrary, calleeParam, host);
+  }
+  return host is MethodDeclaration ||
+          !paramType.isUnboxedAcrossFunctionBoundaries
+      ? value.boxIfNeeded(ctx)
+      : value.unboxIfNeeded(ctx);
+}
+
 Pair<List<Variable>, Map<String, Variable>> compileArgumentList(
   CompilerContext ctx,
   ArgumentList argumentList,
@@ -46,7 +72,13 @@ Pair<List<Variable>, Map<String, Variable>> compileArgumentList(
   for (final param in positional) {
     // First check super params. Super params do not contain an expression.
     if (superParams.contains(param.name!.lexeme)) {
-      final V = ctx.lookupLocal(param.name!.lexeme)!;
+      final V = _superParamForCallee(
+        ctx,
+        ctx.lookupLocal(param.name!.lexeme)!,
+        param,
+        decLibrary,
+        parameterHost,
+      );
       push.add(V);
       args.add(V);
       i++;
@@ -145,12 +177,19 @@ Pair<List<Variable>, Map<String, Variable>> compileArgumentList(
       namedExpr[arg.name.toString()] = arg.argumentExpression;
     }
   }
+  _rejectUnknownNamed(namedExpr, named.keys, argumentList);
 
   for (final n in named.entries) {
     final name = n.key;
     final param = n.value;
     if (superParams.contains(name)) {
-      final V = ctx.lookupLocal(name)!;
+      final V = _superParamForCallee(
+        ctx,
+        ctx.lookupLocal(name)!,
+        param,
+        decLibrary,
+        parameterHost,
+      );
       push.add(V);
       namedArgs[name] = V;
       continue;
@@ -237,7 +276,9 @@ Pair<List<Variable>, Map<String, Variable>> compileSuperParams(
   List<Variable> before = const [],
   List<String> superParams = const [],
   AstNode? source,
+  int? decLibrary,
 }) {
+  final library = decLibrary ?? ctx.library;
   final args = <Variable>[];
   final push = <Variable>[];
   final namedArgs = <String, Variable>{};
@@ -258,7 +299,13 @@ Pair<List<Variable>, Map<String, Variable>> compileSuperParams(
   for (final param in positional) {
     // First check super params. Super params do not contain an expression.
     if (superParams.contains(param.name!.lexeme)) {
-      final V = ctx.lookupLocal(param.name!.lexeme)!;
+      final V = _superParamForCallee(
+        ctx,
+        ctx.lookupLocal(param.name!.lexeme)!,
+        param,
+        library,
+        parameterHost,
+      );
       push.add(V);
       args.add(V);
     } else {
@@ -274,7 +321,13 @@ Pair<List<Variable>, Map<String, Variable>> compileSuperParams(
   for (final n in named.entries) {
     final name = n.key;
     if (superParams.contains(name)) {
-      final V = ctx.lookupLocal(name)!;
+      final V = _superParamForCallee(
+        ctx,
+        ctx.lookupLocal(name)!,
+        n.value,
+        library,
+        parameterHost,
+      );
       push.add(V);
       namedArgs[name] = V;
     } else {
@@ -363,12 +416,10 @@ Pair<List<Variable>, Map<String, Variable>> compileArgumentListWithDynamic(
     }
 
     var arg0 = compileExpression(arg.argumentExpression, ctx);
-    if (arg0.type.isUnboxedAcrossFunctionBoundaries) {
+    if (!arg0.type.isAssignableTo(ctx, CoreTypes.function.ref(ctx))) {
+      // The receiver is only known at run time. Methods (native and
+      // interpreted) take boxed arguments, so always box.
       arg0 = arg0.boxIfNeeded(ctx);
-      // TODO: functions and some other types do not need to be unboxed,
-      // but due to them being dynamic it's hard to know ahead.
-    } else if (!arg0.type.isAssignableTo(ctx, CoreTypes.function.ref(ctx))) {
-      arg0 = arg0.unboxIfNeeded(ctx);
     }
 
     if (arg0.type == CoreTypes.function.ref(ctx) &&
@@ -541,6 +592,11 @@ Pair<List<Variable>, Map<String, Variable>> compileArgumentListWithBridge(
       namedExpr[arg.name.toString()] = arg.argumentExpression;
     }
   }
+  _rejectUnknownNamed(
+    namedExpr,
+    function.namedParams.map((p) => p.name),
+    argumentList,
+  );
 
   for (final param in function.namedParams) {
     if (superParams.contains(param.name)) {
@@ -683,4 +739,26 @@ TypeRef resolveSuperFormalType(
     param,
     decLibrary,
   );
+}
+
+/// Throws when a call passes a named argument the callee does not declare.
+///
+/// Without this an unknown name was dropped silently: `Text('a', maxLines: 2)`
+/// compiled against a binding that has no `maxLines` and simply ignored it.
+void _rejectUnknownNamed(
+  Map<String, Expression> passed,
+  Iterable<String> declared,
+  AstNode source,
+) {
+  final known = declared.toSet();
+  for (final name in passed.keys) {
+    if (!known.contains(name)) {
+      final list = known.toList()..sort();
+      throw CompileError(
+        'No named parameter "$name"'
+        '${list.isEmpty ? '' : ' (available: ${list.join(', ')})'}',
+        source,
+      );
+    }
+  }
 }

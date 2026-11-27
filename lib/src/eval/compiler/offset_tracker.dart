@@ -1,3 +1,4 @@
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
 import 'package:dart_eval/src/eval/runtime/runtime.dart';
 import 'package:dart_eval/src/eval/runtime/ops/all_ops.dart';
@@ -12,6 +13,27 @@ class OffsetTracker {
     _deferredOffsets[location] = offset;
   }
 
+  /// The position of instance method [name] of [className], looked up along
+  /// the class's superclasses when the class does not declare it itself.
+  int _findInstanceMethod(int file, String className, String name) {
+    int? file0 = file;
+    String? cls = className;
+    while (file0 != null && cls != null) {
+      final own = context.instanceDeclarationPositions[file0]?[cls]?[2]?[name];
+      if (own != null) return own as int;
+      final decl = context.topLevelDeclarationsMap[file0]?[cls]?.declaration;
+      final extendsClause = decl is ClassDeclaration
+          ? decl.extendsClause
+          : null;
+      if (extendsClause == null) break;
+      final superType =
+          context.visibleTypes[file0]?[extendsClause.superclass.name.lexeme];
+      file0 = superType?.file;
+      cls = superType?.name;
+    }
+    throw StateError('Cannot find method $name of $className');
+  }
+
   List<EvcOp> apply(List<EvcOp> source) {
     _deferredOffsets.forEach((pos, offset) {
       final op = source[pos];
@@ -23,9 +45,11 @@ class OffsetTracker {
           resolvedOffset = offset.offset!;
         } else*/
         if (offset.methodType == 2) {
-          resolvedOffset =
-              context.instanceDeclarationPositions[offset.file!]![offset
-                  .className!]![2]![offset.name!]!;
+          resolvedOffset = _findInstanceMethod(
+            offset.file!,
+            offset.className!,
+            offset.name!,
+          );
         } else {
           resolvedOffset = context
               .topLevelDeclarationPositions[offset.file!]![offset.name!]!;

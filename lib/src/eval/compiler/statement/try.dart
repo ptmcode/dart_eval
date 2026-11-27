@@ -1,4 +1,5 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:dart_eval/src/eval/compiler/builtins.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
 import 'package:dart_eval/src/eval/compiler/macros/branch.dart';
 import 'package:dart_eval/src/eval/compiler/model/label.dart';
@@ -19,9 +20,14 @@ StatementInfo compileTryStatement(
   if (s.finallyBlock != null) {
     final loc = ctx.pushOp(PushFinally.make(-1), PushFinally.LEN);
     ctx.pushOp(PushReturnFromCatch.make(), PushReturnFromCatch.LEN);
+    final beforeFinallyState = ctx.saveState();
     ctx.beginAllocScope();
     final bodyInfo = compileBlock(s.finallyBlock!, expectedReturnType, ctx);
     if (!bodyInfo.willAlwaysReturn && !bodyInfo.willAlwaysThrow) {
+      // Code after the `try` assumes the boxing state the locals had before
+      // it; the finally block may have changed it.
+      ctx.resolveBranchStateDiscontinuity(beforeFinallyState);
+
       /// If the finally block doesn't return, we may need to return the value from the try block
       ctx.pushOp(Return.make(-2), Return.LEN);
     }
@@ -36,13 +42,19 @@ StatementInfo compileTryStatement(
 
   ctx.beginAllocScope();
   ctx.labels.add(SimpleCompilerLabel());
+  final hasFinally = s.finallyBlock != null;
+  if (hasFinally) ctx.tryFinallyDepth++;
   final bodyInfo = compileBlock(s.body, expectedReturnType, ctx);
+  if (hasFinally) ctx.tryFinallyDepth--;
   ctx.labels.removeLast();
   ctx.endAllocScope();
 
   ctx.resolveBranchStateDiscontinuity(initialState);
 
-  ctx.pushOp(PopCatch.make(), PopCatch.LEN);
+  // Only a `try` with catch clauses registered a catch handler to remove.
+  if (s.catchClauses.isNotEmpty) {
+    ctx.pushOp(PopCatch.make(), PopCatch.LEN);
+  }
 
   if (s.finallyBlock == null) {
     jumpOver = ctx.pushOp(JumpConstant.make(-1), JumpConstant.LEN);
@@ -63,6 +75,7 @@ StatementInfo compileTryStatement(
     ctx.pushOp(PushReturnValue.make(), PushReturnValue.LEN);
     final v = Variable.alloc(ctx, CoreTypes.dynamic.ref(ctx));
     ctx.caughtExceptions.add(v);
+    if (hasFinally) ctx.tryFinallyDepth++;
     catchInfo = _compileCatchClause(
       ctx,
       s.catchClauses,
@@ -70,6 +83,7 @@ StatementInfo compileTryStatement(
       v,
       expectedReturnType,
     );
+    if (hasFinally) ctx.tryFinallyDepth--;
     ctx.caughtExceptions.removeLast();
     ctx.endAllocScope();
     ctx.resolveBranchStateDiscontinuity(state);
@@ -92,6 +106,32 @@ StatementInfo compileTryStatement(
 
 // Catch clauses are compiled into a single effective catch clause
 // with a series of branches to check types for 'on' clauses.
+/// `catch (e, st)`: `st` is a stack trace of the interpreter at the point of
+/// the catch (the interpreter keeps no Dart stack trace for the original
+/// error); it can be named, printed and passed around.
+void _bindStackTrace(CompilerContext ctx, CatchClause clause) {
+  final st = clause.stackTraceParameter;
+  if (st == null) return;
+  final index =
+      ctx.bridgeStaticFunctionIndices[ctx
+          .libraryMap['dart:core']]?['StackTrace.current*g'];
+  Variable value;
+  if (index == null) {
+    value = BuiltinValue()
+        .push(ctx)
+        .boxIfNeeded(ctx)
+        .copyWith(type: CoreTypes.dynamic.ref(ctx).copyWith(boxed: true));
+  } else {
+    ctx.pushOp(InvokeExternal.make(index), InvokeExternal.LEN);
+    ctx.pushOp(PushReturnValue.make(), PushReturnValue.LEN);
+    value = Variable.alloc(
+      ctx,
+      CoreTypes.dynamic.ref(ctx).copyWith(boxed: true),
+    );
+  }
+  ctx.setLocal(st.name.lexeme, value);
+}
+
 StatementInfo _compileCatchClause(
   CompilerContext ctx,
   List<CatchClause> clauses,
@@ -104,6 +144,7 @@ StatementInfo _compileCatchClause(
 
   if (exceptionType == null) {
     ctx.setLocal(catchClause.exceptionParameter!.name.lexeme, exceptionVar);
+    _bindStackTrace(ctx, catchClause);
     return compileBlock(catchClause.body, expectedReturnType, ctx);
   }
   final slot = TypeRef.fromAnnotation(ctx, ctx.library, exceptionType);
@@ -131,6 +172,7 @@ StatementInfo _compileCatchClause(
           exceptionVar.copyWith(type: slot),
         );
       }
+      _bindStackTrace(ctx, catchClause);
       return compileBlock(catchClause.body, expectedReturnType, ctx);
     },
     elseBranch: clauses.length <= index + 1

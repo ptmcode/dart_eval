@@ -164,20 +164,49 @@ class BridgeTypeSpec {
   String toString() => '$library.$name';
 }
 
+/// A generic type parameter of a bridged function or class.
 class BridgeGenericParam {
-  const BridgeGenericParam({this.$extends});
+  const BridgeGenericParam({this.$extends, this.passTypeArgument = false});
 
   factory BridgeGenericParam.fromJson(Map<String, dynamic> json) {
     return BridgeGenericParam(
       $extends: json.containsKey('extends')
           ? BridgeTypeRef.fromJson(json['extends'])
           : null,
+      passTypeArgument: json['passTypeArgument'] == true,
     );
   }
 
   final BridgeTypeRef? $extends;
 
+  /// Makes the type argument visible to the native implementation at run
+  /// time, for bindings such as `static T find<T>()` (GetX's `Get.find<T>()`).
+  ///
+  /// Dart erases type arguments in compiled code, but interpreted code keeps
+  /// them. When this is true and the call writes an explicit type argument
+  /// (`Get.find<MyController>()`), the compiler appends it to the argument
+  /// list as a `$Type` value, after every declared positional and named
+  /// parameter. Several such parameters append one value each, in the order
+  /// of `BridgeFunctionDef.generics`. A call that writes no type argument
+  /// passes `null` in its place, so the position is always the same:
+  ///
+  /// ```dart
+  /// // arguments: params.length + namedParams.length + (index among the
+  /// // generics that pass a type argument)
+  /// $Value? find(Runtime rt, $Value? target, List<$Value?> args) {
+  ///   final type = args[0]; // find<T>() has no parameters
+  ///   final id = $Type.runtimeTypeId(type); // null if T was not written
+  ///   for (final c in controllers) {
+  ///     if (id == null || rt.isSubtypeOf(c.$getRuntimeType(rt), id)) {
+  ///       return c;
+  ///     }
+  ///   }
+  /// }
+  /// ```
+  final bool passTypeArgument;
+
   Map<String, dynamic> toJson() => {
     if ($extends != null) 'extends': $extends!.toJson(),
+    if (passTypeArgument) 'passTypeArgument': true,
   };
 }

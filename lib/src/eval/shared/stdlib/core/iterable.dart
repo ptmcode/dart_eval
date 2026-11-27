@@ -312,9 +312,7 @@ class $Iterable<E> implements Iterable<E>, $Instance {
             BridgeParameter(
               'toElements',
               BridgeTypeAnnotation(
-                BridgeTypeRef(CoreTypes.iterable, [
-                  BridgeTypeAnnotation(BridgeTypeRef.ref('T', [])),
-                ]),
+                BridgeTypeRef(CoreTypes.function, []),
                 nullable: false,
               ),
               false,
@@ -496,7 +494,7 @@ class $Iterable<E> implements Iterable<E>, $Instance {
       'toSet': BridgeMethodDef(
         BridgeFunctionDef(
           returns: BridgeTypeAnnotation(
-            BridgeTypeRef(CoreTypes.list, [
+            BridgeTypeRef(CoreTypes.set, [
               BridgeTypeAnnotation(BridgeTypeRef.ref('E', [])),
             ]),
             nullable: false,
@@ -1004,7 +1002,7 @@ class $Iterable<E> implements Iterable<E>, $Instance {
     final $this = target?.$value as Iterable;
     final combine = args[0] as EvalCallable;
     final $result = $this.reduce(
-      (value, element) => combine.call(runtime, null, [value, element]),
+      (value, element) => combine.call(runtime, null, [value, element])!,
     );
     return $result;
   }
@@ -1076,8 +1074,7 @@ class $Iterable<E> implements Iterable<E>, $Instance {
   static const __$toSet = $Function(_$toSet);
   static $Value? _$toSet(Runtime runtime, $Value? target, List<$Value?> args) {
     final $this = target?.$value as Iterable;
-    final $result = $this.toList();
-    return $List.wrap($result);
+    return $Set.wrap($this.toSet());
   }
 
   @override

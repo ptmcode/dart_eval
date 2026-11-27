@@ -116,7 +116,7 @@ Pair<TypeRef, DeclarationOrBridge>? resolveInstanceDeclaration(
   final $extendsClause = $dec is ClassDeclaration ? $dec.extendsClause : null;
   if ($withClause != null) {
     for (final $mixin in $withClause.mixinTypes) {
-      final mixinType = ctx.visibleTypes[library]![$mixin.name.stringValue!]!;
+      final mixinType = ctx.visibleTypes[library]![$mixin.name.lexeme]!;
       final result = resolveInstanceDeclaration(
         ctx,
         mixinType.file,

@@ -13,6 +13,7 @@ StatementInfo compileDoStatement(
   return macroLoop(
     ctx,
     expectedReturnType,
+    labelNames: ctx.takePendingLoopLabels(),
     condition: (ctx) => compileExpression(s.condition, ctx),
     body: (ctx, ert) => compileStatement(s.body, ert, ctx),
     alwaysLoopOnce: true,

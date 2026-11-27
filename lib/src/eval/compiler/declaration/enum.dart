@@ -11,6 +11,40 @@ import 'package:dart_eval/src/eval/compiler/type.dart';
 import 'package:dart_eval/src/eval/compiler/variable.dart';
 import 'package:dart_eval/src/eval/runtime/runtime.dart';
 
+/// Source text for the members every enum has but its source does not spell
+/// out: the static `values` list and a `toString()` returning
+/// `Name.constant`. Returns null when nothing is missing. The text is spliced
+/// into the enum body before the final parse (see `model/source.dart`), so the
+/// rest of the compiler sees them as ordinary user members (static field
+/// global, instance method, static types).
+String? implicitEnumMembersSource(EnumDeclaration d) {
+  final name = d.namePart.typeName.lexeme;
+  final body = d.body;
+  if (body is! BlockEnumBody) return null;
+  final constants = body.constants;
+  if (constants.isEmpty) return null;
+  final members = body.members;
+  final hasValues = members.any(
+    (m) =>
+        m is FieldDeclaration &&
+        m.isStatic &&
+        m.fields.variables.any((v) => v.name.lexeme == 'values'),
+  );
+  final hasToString = members.any(
+    (m) => m is MethodDeclaration && m.name.lexeme == 'toString',
+  );
+  if (hasValues && hasToString) return null;
+  final out = StringBuffer(body.semicolon == null ? ';' : '');
+  if (!hasValues) {
+    final all = [for (final c in constants) '$name.${c.name.lexeme}'];
+    out.write(' static final List<$name> values = [${all.join(', ')}];');
+  }
+  if (!hasToString) {
+    out.write(" String toString() => '$name.\${this.name}';");
+  }
+  return out.toString();
+}
+
 void compileEnumDeclaration(
   CompilerContext ctx,
   EnumDeclaration d, {
@@ -18,7 +52,7 @@ void compileEnumDeclaration(
 }) {
   final type = TypeRef.lookupDeclaration(ctx, ctx.library, d);
   final $runtimeType = ctx.typeRefIndexMap[type];
-  final clsName = d.namePart.toString();
+  final clsName = d.namePart.typeName.lexeme;
   ctx.instanceDeclarationPositions[ctx.library]![clsName] = [
     {},
     {},
@@ -53,6 +87,10 @@ void compileEnumDeclaration(
   ctx.pushOp(PushObjectPropertyImpl.make(0, 0), PushObjectPropertyImpl.length);
   ctx.pushOp(Return.make(1), Return.LEN);
   ctx.instanceDeclarationPositions[ctx.library]![clsName]![0]['index'] = pos;
+  final namePos = beginMethod(ctx, d, d.offset, '$clsName.name (get)');
+  ctx.pushOp(PushObjectPropertyImpl.make(0, 1), PushObjectPropertyImpl.length);
+  ctx.pushOp(Return.make(1), Return.LEN);
+  ctx.instanceDeclarationPositions[ctx.library]![clsName]![0]['name'] = namePos;
   i++;
   i++;
 
@@ -78,7 +116,7 @@ void compileEnumDeclaration(
     final cstrName = constant.arguments?.constructorSelector?.name.name ?? '';
     final method = IdentifierReference(
       null,
-      d.namePart.toString(),
+      d.namePart.typeName.lexeme,
     ).getValue(ctx);
     final offset =
         method.methodOffset ??
@@ -90,7 +128,7 @@ void compileEnumDeclaration(
         ctx.topLevelDeclarationsMap[offset.file]![offset.name ?? '$clsName.'];
 
     final vIndex = BuiltinValue(intval: idx).push(ctx).boxIfNeeded(ctx);
-    final vName = BuiltinValue(stringval: cName).push(ctx);
+    final vName = BuiltinValue(stringval: cName).push(ctx).boxIfNeeded(ctx);
 
     ctx.pushOp(PushArg.make(vIndex.scopeFrameOffset), PushArg.LEN);
     ctx.pushOp(PushArg.make(vName.scopeFrameOffset), PushArg.LEN);

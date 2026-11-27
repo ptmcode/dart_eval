@@ -94,6 +94,9 @@ class Bindgen implements BridgeDeclarationRegistry {
 
   /// Define a bridged top-level function declaration.
   @override
+  void defineBridgeExtension(BridgeExtensionDef extensionDef) {}
+
+  @override
   void defineBridgeTopLevelFunction(BridgeFunctionDeclaration function) {
     final libraryDeclarations = _bridgeDeclarations[function.library];
     if (libraryDeclarations == null) {

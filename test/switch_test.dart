@@ -109,26 +109,30 @@ void main() {
       ); // x=1 falls through empty cases to execute 'weekday'
     });
 
-    test('Switch with invalid fall-through should throw error', () {
-      expect(() {
-        compiler.compileWriteAndLoad({
-          'example': {
-            'main.dart': '''
-              int main() {
-                var x = 1;
-                switch (x) {
-                  case 1:
-                    print("case 1");  // Code here
-                  case 2:             // Invalid fall-through!
-                    return 2;
-                  default:
-                    return 0;
-                }
+    // Dart 3 removed the "case shouldn't complete normally" error: a
+    // non-empty case ends at the end of its statements and never falls into
+    // the next one, so this used to be rejected and is now valid.
+    test('Switch case without break does not fall through (Dart 3)', () {
+      final runtime = compiler.compileWriteAndLoad({
+        'example': {
+          'main.dart': '''
+            int main() {
+              var x = 1;
+              var r = 10;
+              switch (x) {
+                case 1:
+                  r += 1;
+                case 2:
+                  r += 100;
+                default:
+                  r += 1000;
               }
-            ''',
-          },
-        });
-      }, throwsA(isA<Exception>()));
+              return r;
+            }
+          ''',
+        },
+      });
+      expect(runtime.executeLib('package:example/main.dart', 'main'), 11);
     });
 
     test('Switch with break statements', () {

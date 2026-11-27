@@ -51,7 +51,12 @@ Variable compileBinaryExpression(
     case TokenType.AMPERSAND_AMPERSAND:
     case TokenType.BAR_BAR:
     case TokenType.QUESTION_QUESTION:
-      return _compileShortCircuit(ctx, L, e.rightOperand, method);
+      return compileShortCircuitWith(
+        ctx,
+        L,
+        (ctx) => compileExpression(e.rightOperand, ctx),
+        method,
+      );
   }
 
   var R = compileExpression(e.rightOperand, ctx, boundType);
@@ -59,10 +64,12 @@ Variable compileBinaryExpression(
   return L.invoke(ctx, method, [R]).result;
 }
 
-Variable _compileShortCircuit(
+/// Compiles `L && right`, `L || right` or `L ?? right` ([operator]), where
+/// [right] is only compiled into, and evaluated by, the branch that needs it.
+Variable compileShortCircuitWith(
   CompilerContext ctx,
   Variable L,
-  Expression right,
+  Variable Function(CompilerContext ctx) right,
   String operator,
 ) {
   late TypeRef rightType;
@@ -103,7 +110,7 @@ Variable _compileShortCircuit(
     },
     thenBranch: (ctx, rt) {
       // Short-circuit: we only execute the RHS if the LHS is null
-      final R = compileExpression(right, ctx).boxIfNeeded(ctx);
+      final R = right(ctx).boxIfNeeded(ctx);
       rightType = R.type;
       ctx.pushOp(
         CopyValue.make(outVar.scopeFrameOffset, R.scopeFrameOffset),

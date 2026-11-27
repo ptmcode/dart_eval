@@ -225,8 +225,26 @@ class $String implements $Instance {
           namedParams: [],
         ),
       ),
+      '*': BridgeMethodDef(
+        BridgeFunctionDef(
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.string)),
+          params: [
+            BridgeParameter(
+              'times',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.int)),
+              false,
+            ),
+          ],
+          namedParams: [],
+        ),
+      ),
     },
     getters: {
+      'runes': BridgeMethodDef(
+        BridgeFunctionDef(
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.iterable)),
+        ),
+      ),
       'codeUnits': BridgeMethodDef(
         BridgeFunctionDef(
           returns: BridgeTypeAnnotation(
@@ -292,6 +310,10 @@ class $String implements $Instance {
         return $bool($value.isNotEmpty);
       case '+':
         return __concat;
+      case '*':
+        return __repeat;
+      case 'runes':
+        return $Iterable.wrap($value.runes);
       case '[]':
         return __index;
       case 'codeUnitAt':
@@ -347,6 +369,16 @@ class $String implements $Instance {
   @override
   void $setProperty(Runtime runtime, String identifier, $Value value) {
     throw EvalUnknownPropertyException(identifier);
+  }
+
+  static const $Function __repeat = $Function(_repeat);
+
+  static $Value? _repeat(
+    final Runtime runtime,
+    final $Value? target,
+    final List<$Value?> args,
+  ) {
+    return $String((target as $String).$value * (args[0]!.$value as int));
   }
 
   static const $Function __concat = $Function(_concat);

@@ -16,12 +16,18 @@ import 'package:dart_eval/src/eval/runtime/runtime.dart';
 int compileMethodDeclaration(
   MethodDeclaration d,
   CompilerContext ctx,
-  ClassDeclaration parent,
+  Declaration parent,
 ) {
   ///ctx.runPrescan(d);
   final b = d.body;
-  final parentName = parent.namePart.toString();
-  final methodName = d.name.lexeme;
+  final parentName = switch (parent) {
+    ClassDeclaration() => parent.namePart.typeName.lexeme,
+    EnumDeclaration() => parent.namePart.typeName.lexeme,
+    _ => throw CompileError(
+      'Methods are not supported on ${parent.runtimeType}',
+    ),
+  };
+  final methodName = isUnaryMinus(d) ? 'unary-' : d.name.lexeme;
   final pos = beginMethod(ctx, d, d.offset, '$parentName.$methodName()');
 
   ctx.beginAllocScope(existingAllocLen: (d.parameters?.parameters.length ?? 0));
@@ -105,7 +111,13 @@ int compileMethodDeclaration(
   ctx.endAllocScope();
 
   if (d.isStatic) {
-    ctx.topLevelDeclarationPositions[ctx.library]!['$parentName.$methodName'] =
+    final accessor = d.isGetter
+        ? '*g'
+        : d.isSetter
+        ? '*s'
+        : '';
+    ctx.topLevelDeclarationPositions[ctx
+            .library]!['$parentName.$methodName$accessor'] =
         pos;
   } else {
     final mapIndex = d.isGetter
@@ -120,3 +132,9 @@ int compileMethodDeclaration(
 
   return pos;
 }
+
+/// `operator -()`, which shares its name with the binary `operator -(other)`.
+bool isUnaryMinus(MethodDeclaration m) =>
+    m.isOperator &&
+    m.name.lexeme == '-' &&
+    (m.parameters?.parameters.isEmpty ?? true);

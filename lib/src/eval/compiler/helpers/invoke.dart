@@ -17,6 +17,9 @@ extension Invoke on Variable {
     String? method,
     List<Variable> args, {
     Map<String, Variable>? namedArgs,
+
+    /// False when the caller has already pushed the target and arguments.
+    bool pushTarget = true,
   }) {
     if (method == null) return _invokeAsFunction(ctx, args, namedArgs);
 
@@ -66,6 +69,11 @@ extension Invoke on Variable {
         CheckEq.LEN,
       );
     } else {
+      // The target goes first: interpreted classes read it as `this`.
+      if (pushTarget &&
+          !($this.type == CoreTypes.function.ref(ctx) && method == 'call')) {
+        ctx.pushOp(PushArg.make($this.scopeFrameOffset), PushArg.LEN);
+      }
       for (final invokeArg in args0) {
         ctx.pushOp(PushArg.make(invokeArg.scopeFrameOffset), PushArg.LEN);
       }

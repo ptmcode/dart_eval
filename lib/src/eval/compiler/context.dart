@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:dart_eval/dart_eval_bridge.dart';
 import 'package:dart_eval/src/eval/compiler/builtins.dart';
 import 'package:dart_eval/src/eval/compiler/constant_pool.dart';
+import 'package:dart_eval/src/eval/compiler/extension.dart';
 import 'package:dart_eval/src/eval/compiler/model/label.dart';
 import 'package:dart_eval/src/eval/compiler/model/override_spec.dart';
 import 'package:dart_eval/src/eval/compiler/optimizer/prescan.dart';
@@ -177,12 +178,26 @@ class CompilerContext with ScopeContext {
   int position = 0;
   Declaration? currentClass;
 
+  /// How many `try` statements with a `finally` block enclose the code being
+  /// compiled in the current function; a `return` inside one must run the
+  /// finally block before it leaves.
+  int tryFinallyDepth = 0;
+
+  /// The extension whose member is being compiled; its receiver is the local
+  /// `#this`, and unqualified names that are not locals or top-level
+  /// declarations refer to its members.
+  ExtensionDeclaration? currentExtension;
+
+  /// Every extension member known to the program by member name (`name`,
+  /// `name*g`), from source and from bridge declarations.
+  final Map<String, List<ExtensionMemberInfo>> extensionMembers = {};
+
   String? get currentClassName {
     final currentClass = this.currentClass;
 
     return switch (currentClass) {
-      ClassDeclaration() => currentClass.namePart.toString(),
-      EnumDeclaration() => currentClass.namePart.toString(),
+      ClassDeclaration() => currentClass.namePart.typeName.lexeme,
+      EnumDeclaration() => currentClass.namePart.typeName.lexeme,
       Declaration() => throw UnimplementedError(),
       null => null,
     };
@@ -218,6 +233,17 @@ class CompilerContext with ScopeContext {
   List<ContextSaveState> typeUninferenceSaveStates = [];
   List<CompilerLabel> labels = [];
   Map<CompilerLabel, Set<int>> labelReferences = {};
+
+  /// Statement labels (`outer:`) waiting for the loop statement they annotate
+  /// to claim them.
+  Set<String> pendingLoopLabels = {};
+
+  Set<String> takePendingLoopLabels() {
+    final names = pendingLoopLabels;
+    pendingLoopLabels = {};
+    return names;
+  }
+
   final List<Variable> caughtExceptions = [];
   PrescanContext? preScan;
   int nearestAsyncFrame = -1;
@@ -390,6 +416,31 @@ class CompilerContext with ScopeContext {
         }
       });
     }
+  }
+
+  /// Emits the ops that discard every scope from [allocNestIndex] (an index
+  /// into [allocNest] taken before the scope began) up to the innermost one,
+  /// WITHOUT changing the compile-time scope state. Used by `break` and
+  /// `continue`, which leave scopes at run time while the compiler goes on
+  /// compiling the code after them.
+  void popScopesFrom(int allocNestIndex) {
+    // Scope i (in [locals] / [scopeDoesClose]) owns allocNest[i + shift].
+    final shift = allocNest.length - scopeDoesClose.length;
+    var pending = 0;
+    for (var i = allocNest.length - 1; i >= allocNestIndex; i--) {
+      final closeIndex = i - shift;
+      if (closeIndex >= 0 &&
+          closeIndex < scopeDoesClose.length &&
+          (preScan?.closedFrames.contains(closeIndex) ?? false)) {
+        // This scope owns its own stack frame: dropping the frame discards
+        // everything above it.
+        pushOp(PopScope.make(), PopScope.LEN);
+        pending = 0;
+      } else {
+        pending += allocNest[i];
+      }
+    }
+    popN(pending);
   }
 
   void resolveLabel(CompilerLabel label) {

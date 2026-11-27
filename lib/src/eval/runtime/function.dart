@@ -107,6 +107,57 @@ class EvalFunctionPtr extends EvalFunction {
   }
 }
 
+/// A method read as a value (`final f = object.method;`), bound to its
+/// receiver.
+///
+/// [EvalStaticFunctionPtr] expects the caller to pass the receiver as the first
+/// argument; a tear-off is called like any other function, so the receiver is
+/// added here.
+class EvalBoundMethod extends EvalFunction {
+  EvalBoundMethod(this.$this, this.offset);
+
+  final int offset;
+  final $Instance $this;
+
+  @override
+  $Value? call(Runtime runtime, $Value? target, List<$Value?> args) {
+    runtime.args = [$this, ...args];
+    runtime.bridgeCall(offset);
+    return runtime.returnValue as $Value?;
+  }
+
+  @override
+  int $getRuntimeType(Runtime runtime) =>
+      runtime.lookupType(CoreTypes.function);
+
+  @override
+  $Value? $getProperty(Runtime runtime, String identifier) {
+    switch (identifier) {
+      case 'call':
+        // Interpreted call sites pass three metadata lists (positional arg
+        // types, named arg names, named arg types) before the arguments.
+        return $Function(
+          (runtime, target, args) => call(runtime, null, args.sublist(3)),
+        );
+      case '==':
+        return $Function((runtime, target, args) => $bool(_same(args[0])));
+      case '!=':
+        return $Function((runtime, target, args) => $bool(!_same(args[0])));
+      case 'hashCode':
+        return $int(identityHashCode($this) ^ offset.hashCode);
+    }
+    return super.$getProperty(runtime, identifier);
+  }
+
+  bool _same($Value? other) =>
+      other is EvalBoundMethod &&
+      other.offset == offset &&
+      identical(other.$this, $this);
+
+  @override
+  String toString() => 'EvalBoundMethod{offset: $offset}';
+}
+
 class EvalStaticFunctionPtr extends EvalFunction {
   EvalStaticFunctionPtr(this.$this, this.offset);
 

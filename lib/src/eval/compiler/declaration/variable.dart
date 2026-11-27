@@ -1,4 +1,6 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:dart_eval/src/eval/compiler/builtins.dart';
+import 'package:dart_eval/dart_eval_bridge.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
 import 'package:dart_eval/src/eval/compiler/errors.dart';
 import 'package:dart_eval/src/eval/compiler/expression/expression.dart';
@@ -42,5 +44,20 @@ void compileTopLevelVariableDeclaration(
     ctx.topLevelGlobalInitializers[ctx.library]![varName] = pos;
     ctx.runtimeGlobalInitializerMap[index] = pos;
     ctx.pushOp(Return.make(V.scopeFrameOffset), Return.LEN);
+  } else {
+    // No initializer: starts out null (see compileFieldDeclaration).
+    final pos = beginMethod(ctx, v, v.offset, '$varName*i');
+    final V = BuiltinValue().push(ctx).boxIfNeeded(ctx);
+    final index = ctx.topLevelGlobalIndices[ctx.library]![varName]!;
+    ctx.pushOp(SetGlobal.make(index, V.scopeFrameOffset), SetGlobal.LEN);
+    ctx.pushOp(Return.make(V.scopeFrameOffset), Return.LEN);
+    final specifiedType = parent.variables.type;
+    ctx.topLevelVariableInferredTypes[ctx.library]![varName] =
+        (specifiedType == null
+                ? CoreTypes.dynamic.ref(ctx)
+                : TypeRef.fromAnnotation(ctx, ctx.library, specifiedType))
+            .copyWith(boxed: true);
+    ctx.topLevelGlobalInitializers[ctx.library]![varName] = pos;
+    ctx.runtimeGlobalInitializerMap[index] = pos;
   }
 }

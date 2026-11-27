@@ -248,6 +248,18 @@ class Evc {
     return [x.getUint8(0), x.getUint8(1), x.getUint8(2), x.getUint8(3)];
   }
 
+  static List<int> i64b(int i64) {
+    final x = ByteData(8);
+    x.setInt64(0, i64);
+    return [for (var i = 0; i < 8; i++) x.getUint8(i)];
+  }
+
+  static List<int> f64b(double f64) {
+    final x = ByteData(8);
+    x.setFloat64(0, f64);
+    return [for (var i = 0; i < 8; i++) x.getUint8(i)];
+  }
+
   static List<int> istr(String str) {
     final u = utf8.encode(str);
     final x = ByteData(4);
@@ -259,6 +271,7 @@ class Evc {
   static const int I16_LEN = 2;
   static const int I32_LEN = 4;
   static const int F32_LEN = 4;
+  static const int F64_LEN = 8;
   static const int I64_LEN = 8;
 
   static int istrLen(String str) {

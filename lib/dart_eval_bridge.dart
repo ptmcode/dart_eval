@@ -8,6 +8,7 @@ export 'src/eval/bridge/declaration/class.dart';
 export 'src/eval/bridge/declaration/enum.dart';
 export 'src/eval/bridge/declaration/type.dart';
 export 'src/eval/bridge/declaration/function.dart';
+export 'src/eval/bridge/declaration/extension.dart';
 export 'src/eval/bridge/registry.dart';
 export 'src/eval/bridge/serializer.dart';
 export 'src/eval/runtime/override.dart' show runtimeOverride;

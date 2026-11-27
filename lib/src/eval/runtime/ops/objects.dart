@@ -19,14 +19,22 @@ class InvokeDynamic implements EvcOp {
   @override
   void run(Runtime runtime) {
     final method0 = runtime.constantPool[_methodIdx] as String;
-    var object = runtime.frame[_location];
+    final target = runtime.frame[_location];
+    var object = target;
+    var searchingClasses = true;
 
     while (true) {
-      if (object is $InstanceImpl) {
+      if (searchingClasses && object is $InstanceImpl) {
         final methods = object.evalClass.methods;
         final offset = methods[method0];
         if (offset == null) {
           object = object.evalSuperclass;
+          if (object == null) {
+            // No class in the chain declares it: `toString()`, `hashCode`,
+            // `==` and the other members every object has.
+            searchingClasses = false;
+            object = target;
+          }
           continue;
         }
         runtime.callStack.add(runtime._prOffset);
@@ -102,11 +110,39 @@ class InvokeDynamic implements EvcOp {
         runtime._prOffset = object.offset;
         return;
       }
+      if (object == null || object is $null) {
+        // The few members `null` has: `toString()`, `hashCode` and `==`.
+        switch (method0) {
+          case 'toString':
+            runtime.returnValue = $String('null');
+            runtime.args = [];
+            return;
+          case 'hashCode':
+            runtime.returnValue = $int(0);
+            runtime.args = [];
+            return;
+          case '==':
+            final other = runtime.args.length > 1 ? runtime.args[1] : null;
+            runtime.returnValue = $bool(other == null || other is $null);
+            runtime.args = [];
+            return;
+        }
+      }
       final method =
           ((object as $Instance).$getProperty(runtime, method0)
               as EvalFunction);
+      // The compiler pushes the target as the first argument (interpreted
+      // classes read it as `this`); native methods get the target separately,
+      // so it is stripped here (interpreted methods of bridge subclasses read it
+      // as `this`, so they keep it). Calls on function values push no target.
+      final callArgs =
+          method is! EvalStaticFunctionPtr &&
+              runtime.args.isNotEmpty &&
+              identical(runtime.args[0], object)
+          ? runtime.args.sublist(1)
+          : runtime.args;
       try {
-        runtime.returnValue = method.call(runtime, object, runtime.args.cast());
+        runtime.returnValue = method.call(runtime, object, callArgs.cast());
       } catch (e) {
         runtime.$throw(e);
       }
@@ -165,7 +201,11 @@ class CheckEq implements EvcOp {
         return;
       }
 
-      runtime.returnValue = v1 == v2;
+      // A native function may return a plain Dart null where interpreted code
+      // holds a boxed `$null`: both are null.
+      final null1 = v1 == null || v1 is $null;
+      final null2 = v2 == null || v2 is $null;
+      runtime.returnValue = (null1 || null2) ? null1 && null2 : v1 == v2;
       return;
     }
   }
@@ -280,7 +320,8 @@ class PushObjectProperty implements EvcOp {
             }
             continue;
           }
-          runtime.returnValue = EvalStaticFunctionPtr(object, method);
+          // A method read as a value is a tear-off: bind it to its receiver.
+          runtime.returnValue = EvalBoundMethod(base as $InstanceImpl, method);
           runtime.args = [];
           return;
         }
@@ -292,7 +333,11 @@ class PushObjectProperty implements EvcOp {
       }
 
       final result = ((object as $Instance).$getProperty(runtime, property));
-      runtime.returnValue = result;
+      // A method of an interpreted subclass of a bridge class comes back
+      // unbound; as a tear-off it must carry the bridge object as receiver.
+      runtime.returnValue = object is $Bridge && result is EvalStaticFunctionPtr
+          ? EvalBoundMethod(object, result.offset)
+          : result;
       runtime.args = [];
       return;
     }

@@ -90,7 +90,7 @@ class _UnloadedEnumValues {
 ///
 class Runtime {
   /// The current runtime version code
-  static const int versionCode = 81;
+  static const int versionCode = 82;
 
   /// Construct a runtime from EVC bytecode. When possible, use the
   /// [Runtime.ofProgram] constructor instead to reduce loading time.
@@ -515,7 +515,7 @@ class Runtime {
           ...Evc.i32b(op._offset),
         ];
       case PushConstantInt op:
-        return [Evc.OP_SETVC, ...Evc.i32b(op._value)];
+        return [Evc.OP_SETVC, ...Evc.i64b(op._value)];
       case PushScope op:
         return [
           Evc.OP_PUSHSCOPE,
@@ -679,7 +679,7 @@ class Runtime {
       case SetAdd op:
         return [Evc.OP_SET_ADD, ...Evc.i16b(op._set), ...Evc.i16b(op._value)];
       case PushConstantDouble op:
-        return [Evc.OP_PUSH_DOUBLE, ...Evc.f32b(op._value)];
+        return [Evc.OP_PUSH_DOUBLE, ...Evc.f64b(op._value)];
       case SetGlobal op:
         return [
           Evc.OP_SET_GLOBAL,
@@ -801,6 +801,12 @@ class Runtime {
   late final Map<int, Map<String, int>> bridgeFuncMappings;
   late final Map<int, Map<String, Map<String, int>>> bridgeEnumMappings;
 
+  /// Whether the runtime type [typeId] is [ofTypeId] or one of its subtypes.
+  /// Both are ids as returned by `$Instance.$getRuntimeType` and
+  /// `$Type.runtimeTypeId`.
+  bool isSubtypeOf(int typeId, int ofTypeId) =>
+      typeId == ofTypeId || (typeTypes[typeId].contains(ofTypeId));
+
   /// Lookup a type ID from a [BridgeTypeSpec]
   int lookupType(BridgeTypeSpec spec) {
     final libIndex = _bridgeLibraryMappings[spec.library]!;
@@ -857,7 +863,11 @@ class Runtime {
       catchStack.add([]);
       while (true) {
         final op = pr[_prOffset++];
-        op.run(this);
+        try {
+          op.run(this);
+        } on Object catch (e) {
+          if (!_throwNativeIntoProgram(e)) rethrow;
+        }
       }
     } on ProgramExit catch (_) {
       return returnValue;
@@ -880,7 +890,11 @@ class Runtime {
     try {
       while (true) {
         final op = pr[_prOffset++];
-        op.run(this);
+        try {
+          op.run(this);
+        } on Object catch (e) {
+          if (!_throwNativeIntoProgram(e)) rethrow;
+        }
       }
     } on ProgramExit catch (_) {
       _prOffset = savedOffset;
@@ -924,10 +938,47 @@ class Runtime {
       inCatch = true;
     }
     frameOffset = frameOffsetStack.last;
-    returnValue = exception is WrappedException
-        ? exception.exception
-        : exception;
+    returnValue = _wrapNativeError(
+      exception is WrappedException ? exception.exception : exception,
+    );
     _prOffset = catchOffset;
+  }
+
+  /// Lets interpreted `try`/`catch` see a Dart error that native code threw
+  /// while running an op (`[].first`, `list[9]`, `int.parse('x')`). Returns
+  /// false when the error is not one of those or nothing would catch it, so
+  /// it keeps surfacing as a [RuntimeException] with the runtime state.
+  bool _throwNativeIntoProgram(Object e) {
+    final catchable =
+        e is RangeError ||
+        e is ArgumentError ||
+        e is StateError ||
+        e is UnsupportedError ||
+        e is FormatException;
+    if (!catchable || !catchStack.any((frame) => frame.isNotEmpty)) {
+      return false;
+    }
+    $throw(e);
+    return true;
+  }
+
+  /// A Dart error raised by native code (`[].first`, `list[9]`, ...) reaches
+  /// interpreted `catch`/`on` clauses as the matching `$Value`, so `on
+  /// StateError` and `e is Error` see it.
+  Object? _wrapNativeError(Object? e) {
+    if (e is $Value || e == null) return e;
+    return switch (e) {
+      RangeError() => $RangeError.wrap(e),
+      ArgumentError() => $ArgumentError.wrap(e),
+      StateError() => $StateError.wrap(e),
+      UnimplementedError() => $UnimplementedError.wrap(e),
+      UnsupportedError() => $UnsupportedError.wrap(e),
+      AssertionError() => $AssertionError.wrap(e),
+      TypeError() => $TypeError.wrap(e),
+      NoSuchMethodError() => $NoSuchMethodError.wrap(e),
+      FormatException() => $FormatException.wrap(e),
+      _ => e,
+    };
   }
 
   @pragma('vm:always-inline')
@@ -938,9 +989,16 @@ class Runtime {
   }
 
   @pragma('vm:always-inline')
-  double _readFloat32() {
-    final i = _evc.getFloat32(_offset);
-    _offset += 4;
+  int _readInt64() {
+    final i = _evc.getInt64(_offset);
+    _offset += 8;
+    return i;
+  }
+
+  @pragma('vm:always-inline')
+  double _readFloat64() {
+    final i = _evc.getFloat64(_offset);
+    _offset += 8;
     return i;
   }
 
@@ -998,7 +1056,7 @@ class RuntimeException implements Exception {
     final maxIdx = min(runtime.pr.length - 1, runtime._prOffset + 3);
 
     for (var i = max(0, runtime._prOffset - 7); i <= maxIdx; i++) {
-      prStr += '$i: ${runtime.pr[i]}';
+      prStr += '$i: ${safeToString(runtime.pr[i])}';
       if (i == runtime._prOffset - 1) {
         prStr += '  <<< EXCEPTION';
       }
@@ -1024,7 +1082,7 @@ class RuntimeException implements Exception {
       }
     }
 
-    return 'dart_eval runtime exception: $caughtException\n'
+    return 'dart_eval runtime exception: ${safeToString(caughtException)}\n'
         '${stackTrace.toString().split("\n").take(3).join('\n')}\n'
         '$scopeNames\n'
         'RUNTIME STATE\n'
@@ -1032,7 +1090,7 @@ class RuntimeException implements Exception {
         'Program offset: ${runtime._prOffset - 1}\n'
         'Stack sample: ${formatStackSample(runtime.stack.last, 10, runtime.frameOffset)}\n'
         'Args sample: ${formatStackSample(runtime.args, 6)}\n'
-        'Call stack: ${runtime.callStack}\n'
+        'Call stack: ${safeToString(runtime.callStack)}\n'
         'TRACE:\n$prStr';
   }
 }

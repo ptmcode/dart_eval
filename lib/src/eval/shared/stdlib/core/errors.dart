@@ -407,7 +407,10 @@ class $UnimplementedError implements UnimplementedError, $Instance {
 class $AssertionError implements AssertionError, $Instance {
   /// Compile-time class definition for [$AssertionError]
   static const $declaration = BridgeClassDef(
-    BridgeClassType(BridgeTypeRef(CoreTypes.assertionError)),
+    BridgeClassType(
+      BridgeTypeRef(CoreTypes.assertionError),
+      $extends: BridgeTypeRef(CoreTypes.error, []),
+    ),
     constructors: {
       '': BridgeConstructorDef(
         BridgeFunctionDef(
@@ -493,7 +496,10 @@ class $AssertionError implements AssertionError, $Instance {
 class $RangeError implements RangeError, $Instance {
   /// Compile-time class definition for [$RangeError]
   static const $declaration = BridgeClassDef(
-    BridgeClassType(BridgeTypeRef(CoreTypes.rangeError)),
+    BridgeClassType(
+      BridgeTypeRef(CoreTypes.rangeError),
+      $extends: BridgeTypeRef(CoreTypes.argumentError, []),
+    ),
     constructors: {
       '': BridgeConstructorDef(
         BridgeFunctionDef(
@@ -877,7 +883,10 @@ class $RangeError implements RangeError, $Instance {
 /// dart_eval wrapper for [ArgumentError]
 class $ArgumentError implements ArgumentError, $Instance {
   static const $declaration = BridgeClassDef(
-    BridgeClassType(BridgeTypeRef(CoreTypes.argumentError)),
+    BridgeClassType(
+      BridgeTypeRef(CoreTypes.argumentError),
+      $extends: BridgeTypeRef(CoreTypes.error, []),
+    ),
     constructors: {
       '': BridgeConstructorDef(
         BridgeFunctionDef(
@@ -1053,7 +1062,10 @@ class $ArgumentError implements ArgumentError, $Instance {
 /// dart_eval wrapper for [StateError]
 class $StateError implements $Instance, StateError {
   static const $declaration = BridgeClassDef(
-    BridgeClassType(BridgeTypeRef(CoreTypes.stateError)),
+    BridgeClassType(
+      BridgeTypeRef(CoreTypes.stateError),
+      $extends: BridgeTypeRef(CoreTypes.error, []),
+    ),
     constructors: {
       '': BridgeConstructorDef(
         BridgeFunctionDef(
@@ -1130,7 +1142,10 @@ class $TypeError implements $Instance, TypeError {
   }
 
   static const $declaration = BridgeClassDef(
-    BridgeClassType(BridgeTypeRef(CoreTypes.typeError)),
+    BridgeClassType(
+      BridgeTypeRef(CoreTypes.typeError),
+      $extends: BridgeTypeRef(CoreTypes.error, []),
+    ),
     constructors: {
       '': BridgeConstructorDef(
         BridgeFunctionDef(
@@ -1181,7 +1196,10 @@ class $TypeError implements $Instance, TypeError {
 /// dart_eval wrapper for [NoSuchMethodError]
 class $NoSuchMethodError implements $Instance, NoSuchMethodError {
   static const $declaration = BridgeClassDef(
-    BridgeClassType(BridgeTypeRef(CoreTypes.noSuchMethodError)),
+    BridgeClassType(
+      BridgeTypeRef(CoreTypes.noSuchMethodError),
+      $extends: BridgeTypeRef(CoreTypes.error, []),
+    ),
     constructors: {},
     methods: {
       'withInvocation': BridgeMethodDef(

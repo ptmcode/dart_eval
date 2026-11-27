@@ -1,4 +1,5 @@
 import 'package:dart_eval/dart_eval.dart';
+import 'package:dart_eval/src/eval/compiler/errors.dart';
 import 'package:dart_eval/dart_eval_bridge.dart';
 import 'package:dart_eval/stdlib/core.dart';
 import 'package:test/test.dart';
@@ -470,6 +471,80 @@ void main() {
       });
 
       expect(runtime.executeLib('package:example/main.dart', 'main'), 3);
+    });
+
+    group('Unknown named arguments are rejected', () {
+      Matcher noParam(String name) => throwsA(
+        isA<CompileError>().having(
+          (e) => e.toString(),
+          'message',
+          contains('No named parameter "$name"'),
+        ),
+      );
+
+      test('to a function', () {
+        expect(
+          () => compiler.compile({
+            'example': {
+              'main.dart':
+                  'int f(int a, {int b = 1}) => a + b; int main() => f(1, c: 2);',
+            },
+          }),
+          noParam('c'),
+        );
+      });
+
+      test('to a constructor', () {
+        expect(
+          () => compiler.compile({
+            'example': {
+              'main.dart':
+                  'class A { A({this.x = 0}); final int x; } int main() => A(y: 2).x;',
+            },
+          }),
+          noParam('y'),
+        );
+      });
+
+      test('to a method', () {
+        expect(
+          () => compiler.compile({
+            'example': {
+              'main.dart':
+                  'class A { int m({int x = 0}) => x; } int main() => A().m(z: 2);',
+            },
+          }),
+          noParam('z'),
+        );
+      });
+
+      test('the message lists what is available', () {
+        expect(
+          () => compiler.compile({
+            'example': {
+              'main.dart':
+                  'int f({int beta = 1, int alpha = 2}) => 0; int main() => f(gamma: 3);',
+            },
+          }),
+          throwsA(
+            isA<CompileError>().having(
+              (e) => e.toString(),
+              'message',
+              contains('(available: alpha, beta)'),
+            ),
+          ),
+        );
+      });
+
+      test('known named arguments still work, in any order', () {
+        final runtime = compiler.compileWriteAndLoad({
+          'example': {
+            'main.dart':
+                'int f(int a, {int b = 1, int c = 10}) => a + b * c; int main() => f(1, c: 3, b: 2);',
+          },
+        });
+        expect(runtime.executeLib('package:example/main.dart', 'main'), 7);
+      });
     });
   });
 }

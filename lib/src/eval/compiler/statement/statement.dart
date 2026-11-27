@@ -64,6 +64,22 @@ StatementInfo compileStatement(
       return compileAssertStatement(s, ctx, expectedReturnType);
     } else if (s is BreakStatement) {
       return compileBreakStatement(s, ctx);
+    } else if (s is ContinueStatement) {
+      return compileContinueStatement(s, ctx);
+    } else if (s is LabeledStatement) {
+      final names = <String>{for (final l in s.labels) l.name.lexeme};
+      final inner = s.statement;
+      if (inner is ForStatement ||
+          inner is WhileStatement ||
+          inner is DoStatement) {
+        ctx.pendingLoopLabels = names;
+      }
+      return compileStatement(
+        inner,
+        expectedReturnType,
+        ctx,
+        skipClassBoxing: skipClassBoxing,
+      );
     } else if (s is PatternVariableDeclarationStatement) {
       return compilePatternVariableDeclarationStatement(s, ctx);
     } else if (s is FunctionDeclarationStatement) {

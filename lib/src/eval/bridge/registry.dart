@@ -16,6 +16,10 @@ abstract class BridgeDeclarationRegistry {
   /// Define a bridged top-level function declaration.
   void defineBridgeTopLevelFunction(BridgeFunctionDeclaration function);
 
+  /// Define a bridged extension: native getters and methods on an existing
+  /// type. See [BridgeExtensionDef].
+  void defineBridgeExtension(BridgeExtensionDef extensionDef);
+
   /// Add a mapping from a library URI to an exported library URI.
   void addExportedLibraryMapping(String libraryUri, String exportUri);
 }

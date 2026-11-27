@@ -7,6 +7,7 @@ class BridgeSerializer
   final List<BridgeClassDef> _classes = [];
   final List<BridgeEnumDef> _enums = [];
   final List<BridgeFunctionDeclaration> _functions = [];
+  final List<BridgeExtensionDef> _extensions = [];
   final List<DartSource> _sources = [];
   final Map<String, String> _exportedLibMappings = {};
 
@@ -33,6 +34,13 @@ class BridgeSerializer
   @override
   void defineBridgeTopLevelFunction(BridgeFunctionDeclaration function) {
     _functions.add(function);
+  }
+
+  /// Bridge extensions are code-only declarations: they are not part of the
+  /// serialized output.
+  @override
+  void defineBridgeExtension(BridgeExtensionDef extensionDef) {
+    _extensions.add(extensionDef);
   }
 
   @override

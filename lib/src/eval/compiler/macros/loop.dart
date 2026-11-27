@@ -16,7 +16,9 @@ StatementInfo macroLoop(
   MacroClosure? after,
   bool alwaysLoopOnce = false,
   bool updateBeforeBody = false,
+  Set<String> labelNames = const {},
 }) {
+  final outerScopeIndex = ctx.allocNest.length;
   ctx.beginAllocScope();
 
   if (initialization != null) {
@@ -32,6 +34,7 @@ StatementInfo macroLoop(
   ContextSaveState? conditionSaveState;
   var loopStart = ctx.out.length;
 
+  final innerScopeIndex = ctx.allocNest.length;
   ctx.beginAllocScope();
 
   if (!alwaysLoopOnce && condition != null) {
@@ -47,28 +50,49 @@ StatementInfo macroLoop(
     update(ctx);
   }
 
-  final label = CompilerLabel(LabelType.loop, loopStart, (ctx) {
-    ctx.endAllocScopeQuiet();
+  // `continue` jumps straight back to the loop start (re-checking the
+  // condition) when nothing has to run between the body and the condition;
+  // otherwise it jumps to a landing pad placed before the update/condition.
+  final continueRestarts =
+      updateBeforeBody || (!alwaysLoopOnce && update == null);
+  final continueRefs = <int>[];
 
-    /// Box/unbox variables that were declared outside the loop and changed in
-    /// the loop body to match the save state
-    ctx.resolveBranchStateDiscontinuity(save);
-
-    if (conditionSaveState != null) {
-      ctx.restoreBoxingState(conditionSaveState);
+  final label = CompilerLabel(
+    LabelType.loop,
+    loopStart,
+    (ctx) {
+      // `break`: leave every scope the loop opened (and any nested inside
+      // it), then jump past the loop.
       ctx.resolveBranchStateDiscontinuity(save);
-    }
-
-    ctx.endAllocScopeQuiet();
-    final result = ctx.pushOp(JumpConstant.make(-1), JumpConstant.LEN);
-    return result;
-  });
+      ctx.popScopesFrom(outerScopeIndex);
+      return ctx.pushOp(JumpConstant.make(-1), JumpConstant.LEN);
+    },
+    names: labelNames,
+    emitContinue: (ctx) {
+      ctx.resolveBranchStateDiscontinuity(save);
+      if (continueRestarts) {
+        ctx.popScopesFrom(innerScopeIndex);
+        ctx.pushOp(JumpConstant.make(loopStart), JumpConstant.LEN);
+      } else {
+        ctx.popScopesFrom(innerScopeIndex + 1);
+        continueRefs.add(ctx.pushOp(JumpConstant.make(-1), JumpConstant.LEN));
+      }
+    },
+  );
 
   ctx.labels.add(label);
   final statementResult = body(ctx, expectedReturnType);
   ctx.labels.removeLast();
 
-  if (!(statementResult.willAlwaysThrow || statementResult.willAlwaysReturn)) {
+  final hasContinue = !continueRestarts && continueRefs.isNotEmpty;
+  if (hasContinue ||
+      !(statementResult.willAlwaysThrow || statementResult.willAlwaysReturn)) {
+    if (hasContinue) {
+      ctx.resolveBranchStateDiscontinuity(save);
+      for (final ref in continueRefs) {
+        ctx.rewriteOp(ref, JumpConstant.make(ctx.out.length), 0);
+      }
+    }
     if (update != null && !updateBeforeBody) {
       update(ctx);
     }

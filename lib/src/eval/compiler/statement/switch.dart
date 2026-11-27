@@ -3,7 +3,7 @@ import 'package:dart_eval/src/eval/compiler/context.dart';
 import 'package:dart_eval/src/eval/compiler/errors.dart';
 import 'package:dart_eval/src/eval/compiler/expression/expression.dart';
 import 'package:dart_eval/src/eval/compiler/helpers/invoke.dart';
-import 'package:dart_eval/src/eval/compiler/helpers/pattern.dart';
+import 'package:dart_eval/src/eval/compiler/helpers/pattern_match.dart';
 import 'package:dart_eval/src/eval/compiler/macros/branch.dart';
 import 'package:dart_eval/src/eval/compiler/model/label.dart';
 import 'package:dart_eval/src/eval/compiler/statement/statement.dart';
@@ -18,9 +18,8 @@ StatementInfo compileSwitchStatement(
 ) {
   final switchExpr = compileExpression(s.expression, ctx).boxIfNeeded(ctx);
 
-  // Validate switch cases for proper Dart semantics
-  _validateSwitchCases(s.members);
-
+  // Dart 3: a non-empty case ends at the end of its statements; there is no
+  // fall-through to check for.
   final label = CompilerLabel(LabelType.switchCase, -1, (ctx) {
     final result = ctx.pushOp(JumpConstant.make(-1), JumpConstant.LEN);
     return result;
@@ -70,18 +69,12 @@ StatementInfo _compileSwitchCases(
         final caseVar = compileExpression(currentCase.expression, ctx);
         return switchExpr.invoke(ctx, '==', [caseVar]).result;
       } else if (currentCase is SwitchPatternCase) {
-        final matches = patternMatchAndBind(
+        return compilePatternMatch(
           ctx,
           currentCase.guardedPattern.pattern,
           switchExpr,
+          guard: currentCase.guardedPattern.whenClause,
         );
-        final guard = currentCase.guardedPattern.whenClause;
-        if (guard != null) {
-          // If there's a guard, we need to compile it and check if it matches
-          final guardExpr = compileExpression(guard.expression, ctx);
-          return matches.invoke(ctx, '&&', [guardExpr]).result;
-        }
-        return matches;
       } else {
         throw CompileError(
           'Unsupported switch case type: ${currentCase.runtimeType}',
@@ -176,68 +169,4 @@ StatementInfo _executeSwitchBlock(
     willAlwaysReturn: willAlwaysReturn,
     willAlwaysThrow: willAlwaysThrow,
   );
-}
-
-void _validateSwitchCases(List<SwitchMember> cases) {
-  for (int i = 0; i < cases.length; i++) {
-    final currentCase = cases[i];
-
-    // Skip default case - it's always at the end
-    if (currentCase is SwitchDefault) continue;
-
-    // If this case has statements, check if it properly terminates
-    if (currentCase.statements.isNotEmpty) {
-      if (!_caseProperlyTerminates(currentCase.statements)) {
-        throw CompileError(
-          "The 'case' shouldn't complete normally. Try adding 'break', 'return', or 'throw'.",
-          currentCase,
-        );
-      }
-    }
-  }
-}
-
-bool _caseProperlyTerminates(List<Statement> statements) {
-  if (statements.isEmpty) return true; // Empty case is OK
-
-  // Check if any statement in the case would always return/throw
-  for (final statement in statements) {
-    if (statement is ReturnStatement) {
-      return true;
-    }
-    if (statement is ExpressionStatement &&
-        statement.expression is ThrowExpression) {
-      return true;
-    }
-    // Check for switch statements that always return
-    if (statement is SwitchStatement) {
-      if (_switchAlwaysReturns(statement)) {
-        return true;
-      }
-    }
-  }
-
-  final lastStatement = statements.last;
-
-  // Check if last statement is a proper terminator
-  return lastStatement is BreakStatement ||
-      lastStatement is ReturnStatement ||
-      lastStatement is ContinueStatement ||
-      (lastStatement is ExpressionStatement &&
-          lastStatement.expression is ThrowExpression);
-}
-
-bool _switchAlwaysReturns(SwitchStatement switchStmt) {
-  // For simplicity, we'll be conservative and only check obvious cases
-  // A more sophisticated analysis would check if all possible paths return
-  for (final member in switchStmt.members) {
-    if (member.statements.isNotEmpty) {
-      for (final stmt in member.statements) {
-        if (stmt is ReturnStatement) {
-          continue; // This case returns
-        }
-      }
-    }
-  }
-  return false; // Conservative approach - assume it might not always return
 }

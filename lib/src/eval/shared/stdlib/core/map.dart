@@ -6,10 +6,16 @@ class $Map<K, V> implements Map<K, V>, $Instance {
   $Map.wrap(this.$value);
 
   static void configureForRuntime(Runtime runtime) {
-    return runtime.registerBridgeFunc(
+    runtime.registerBridgeFunc('dart:core', 'Map.from', __$Map$from.call);
+    runtime.registerBridgeFunc(
       'dart:core',
-      'Map.from',
-      __$Map$from.call,
+      'Map.fromEntries',
+      const $Function(_$Map$fromEntries).call,
+    );
+    runtime.registerBridgeFunc(
+      'dart:core',
+      'Map.fromIterable',
+      const $Function(_$Map$fromIterable).call,
     );
   }
 
@@ -29,6 +35,52 @@ class $Map<K, V> implements Map<K, V>, $Instance {
               'other',
               BridgeTypeAnnotation($type, nullable: false),
               false,
+            ),
+          ],
+          generics: {'K': BridgeGenericParam(), 'V': BridgeGenericParam()},
+        ),
+        isFactory: true,
+      ),
+      'fromEntries': BridgeConstructorDef(
+        BridgeFunctionDef(
+          returns: BridgeTypeAnnotation($type),
+          params: [
+            BridgeParameter(
+              'entries',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.iterable)),
+              false,
+            ),
+          ],
+          generics: {'K': BridgeGenericParam(), 'V': BridgeGenericParam()},
+        ),
+        isFactory: true,
+      ),
+      'fromIterable': BridgeConstructorDef(
+        BridgeFunctionDef(
+          returns: BridgeTypeAnnotation($type),
+          params: [
+            BridgeParameter(
+              'iterable',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.iterable)),
+              false,
+            ),
+          ],
+          namedParams: [
+            BridgeParameter(
+              'key',
+              BridgeTypeAnnotation(
+                BridgeTypeRef(CoreTypes.function, []),
+                nullable: true,
+              ),
+              true,
+            ),
+            BridgeParameter(
+              'value',
+              BridgeTypeAnnotation(
+                BridgeTypeRef(CoreTypes.function, []),
+                nullable: true,
+              ),
+              true,
             ),
           ],
           generics: {'K': BridgeGenericParam(), 'V': BridgeGenericParam()},
@@ -138,6 +190,140 @@ class $Map<K, V> implements Map<K, V>, $Instance {
         ),
         isStatic: false,
       ),
+      'clear': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
+      'containsValue': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'value',
+              BridgeTypeAnnotation(
+                BridgeTypeRef(CoreTypes.object),
+                nullable: true,
+              ),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.bool)),
+        ),
+        isStatic: false,
+      ),
+      'putIfAbsent': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'key',
+              BridgeTypeAnnotation(BridgeTypeRef.ref('K')),
+              false,
+            ),
+            BridgeParameter(
+              'ifAbsent',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef.ref('V')),
+        ),
+        isStatic: false,
+      ),
+      'forEach': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'action',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
+      'removeWhere': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'test',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
+      'updateAll': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'update',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
+      'map': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'convert',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.map)),
+        ),
+        isStatic: false,
+      ),
+      'addEntries': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'newEntries',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.iterable)),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
+      'update': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'key',
+              BridgeTypeAnnotation(BridgeTypeRef.ref('K')),
+              false,
+            ),
+            BridgeParameter(
+              'update',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          namedParams: [
+            BridgeParameter(
+              'ifAbsent',
+              BridgeTypeAnnotation(
+                BridgeTypeRef(CoreTypes.function, []),
+                nullable: true,
+              ),
+              true,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef.ref('V')),
+        ),
+        isStatic: false,
+      ),
     },
     getters: {
       'keys': BridgeMethodDef(
@@ -186,6 +372,34 @@ class $Map<K, V> implements Map<K, V>, $Instance {
     return $Map.wrap(Map.from(other));
   }
 
+  static $Value? _$Map$fromEntries(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final result = <Object?, Object?>{};
+    for (final e in args[0]!.$value as Iterable) {
+      final entry = e is $Value ? e.$value : e;
+      result[(entry as MapEntry).key] = entry.value;
+    }
+    return $Map.wrap(result);
+  }
+
+  static $Value? _$Map$fromIterable(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final key = args[1] as EvalCallable?;
+    final value = args[2] as EvalCallable?;
+    final result = <Object?, Object?>{};
+    for (final e in args[0]!.$value as Iterable) {
+      result[key == null ? e : key.call(runtime, null, [e as $Value?])] =
+          value == null ? e : value.call(runtime, null, [e as $Value?]);
+    }
+    return $Map.wrap(result);
+  }
+
   @override
   final Map<K, V> $value;
 
@@ -208,6 +422,24 @@ class $Map<K, V> implements Map<K, V>, $Instance {
         return __containsKey;
       case 'remove':
         return __remove;
+      case 'clear':
+        return __clear;
+      case 'containsValue':
+        return __containsValue;
+      case 'putIfAbsent':
+        return __putIfAbsent;
+      case 'forEach':
+        return __forEach;
+      case 'removeWhere':
+        return __removeWhere;
+      case 'updateAll':
+        return __updateAll;
+      case 'map':
+        return __map;
+      case 'addEntries':
+        return __addEntries;
+      case 'update':
+        return __update;
       case 'entries':
         return $Iterable.wrap(entries.map((e) => $MapEntry.wrap(e)));
       case 'isEmpty':
@@ -273,6 +505,119 @@ class $Map<K, V> implements Map<K, V>, $Instance {
     List<$Value?> args,
   ) {
     return $bool((target!.$value as Map).containsKey(args[0]));
+  }
+
+  static const $Function __clear = $Function(_clear);
+  static $Value? _clear(Runtime runtime, $Value? target, List<$Value?> args) {
+    (target!.$value as Map).clear();
+    return null;
+  }
+
+  static const $Function __containsValue = $Function(_containsValue);
+  static $Value? _containsValue(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final wanted = args[0];
+    return $bool(
+      (target!.$value as Map).values.any(
+        (v) =>
+            v == wanted ||
+            (v is $Value && wanted is $Value && v.$value == wanted.$value),
+      ),
+    );
+  }
+
+  static const $Function __putIfAbsent = $Function(_putIfAbsent);
+  static $Value? _putIfAbsent(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final map = target!.$value as Map;
+    final ifAbsent = args[1] as EvalCallable;
+    return map.putIfAbsent(args[0], () => ifAbsent.call(runtime, null, [])!);
+  }
+
+  static const $Function __forEach = $Function(_forEach);
+  static $Value? _forEach(Runtime runtime, $Value? target, List<$Value?> args) {
+    final action = args[0] as EvalCallable;
+    for (final e in List<MapEntry>.of((target!.$value as Map).entries)) {
+      action.call(runtime, null, [e.key as $Value?, e.value as $Value?]);
+    }
+    return null;
+  }
+
+  static const $Function __removeWhere = $Function(_removeWhere);
+  static $Value? _removeWhere(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final test = args[0] as EvalCallable;
+    (target!.$value as Map).removeWhere(
+      (k, v) =>
+          test.call(runtime, null, [k as $Value?, v as $Value?])!.$value
+              as bool,
+    );
+    return null;
+  }
+
+  static const $Function __updateAll = $Function(_updateAll);
+  static $Value? _updateAll(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final update = args[0] as EvalCallable;
+    (target!.$value as Map).updateAll(
+      (k, v) => update.call(runtime, null, [k as $Value?, v as $Value?])!,
+    );
+    return null;
+  }
+
+  static const $Function __map = $Function(_map);
+  static $Value? _map(Runtime runtime, $Value? target, List<$Value?> args) {
+    final convert = args[0] as EvalCallable;
+    final result = <Object?, Object?>{};
+    for (final e in (target!.$value as Map).entries) {
+      final entry = convert.call(runtime, null, [
+        e.key as $Value?,
+        e.value as $Value?,
+      ])!;
+      final me = entry.$value as MapEntry;
+      result[me.key] = me.value;
+    }
+    return $Map.wrap(result);
+  }
+
+  static const $Function __addEntries = $Function(_addEntries);
+  static $Value? _addEntries(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final map = target!.$value as Map;
+    for (final e in args[0]!.$value as Iterable) {
+      final entry = e is $Value ? e.$value : e;
+      map[(entry as MapEntry).key] = entry.value;
+    }
+    return null;
+  }
+
+  static const $Function __update = $Function(_update);
+  static $Value? _update(Runtime runtime, $Value? target, List<$Value?> args) {
+    final map = target!.$value as Map;
+    final update = args[1] as EvalCallable;
+    final ifAbsent = args[2] as EvalCallable?;
+    return map.update(
+      args[0],
+      (v) => update.call(runtime, null, [v as $Value?])!,
+      ifAbsent: ifAbsent == null
+          ? null
+          : () => ifAbsent.call(runtime, null, [])!,
+    );
   }
 
   static const $Function __remove = $Function(_remove);

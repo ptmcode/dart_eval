@@ -18,6 +18,7 @@ import 'package:dart_eval/src/eval/compiler/expression/method_invocation.dart';
 import 'package:dart_eval/src/eval/compiler/expression/keywords.dart';
 import 'package:dart_eval/src/eval/compiler/expression/literal.dart';
 import 'package:dart_eval/src/eval/compiler/expression/parenthesized.dart';
+import 'package:dart_eval/src/eval/compiler/expression/switch_expression.dart';
 import 'package:dart_eval/src/eval/compiler/expression/pattern_assignment.dart';
 import 'package:dart_eval/src/eval/compiler/expression/postfix.dart';
 import 'package:dart_eval/src/eval/compiler/expression/prefix.dart';
@@ -41,6 +42,8 @@ Variable compileExpression(
     return compileIdentifier(e, ctx);
   } else if (e is MethodInvocation) {
     return compileMethodInvocation(ctx, e, bound: bound);
+  } else if (e is SwitchExpression) {
+    return compileSwitchExpression(ctx, e, bound);
   } else if (e is BinaryExpression) {
     return compileBinaryExpression(ctx, e, bound);
   } else if (e is PrefixExpression) {
@@ -122,9 +125,19 @@ Variable? compileExpressionAndDiscardResult(
   TypeRef? bound,
   Variable? cascadeTarget,
 }) {
-  if (canReference(e)) {
+  if ((e is IndexExpression ||
+          e is PropertyAccess ||
+          e is PrefixedIdentifier) &&
+      cascadeTarget == null) {
+    // `list[9];` and `object.getter;` as statements still run the read (and
+    // whatever it throws).
+    compileExpression(e, ctx, bound);
+    return null;
+  } else if (canReference(e)) {
     compileExpressionAsReference(e, ctx, cascadeTarget: cascadeTarget);
     return null;
+  } else if (e is AssignmentExpression && cascadeTarget != null) {
+    return compileAssignmentExpression(e, ctx, cascadeTarget: cascadeTarget);
   } else {
     return compileExpression(e, ctx, bound);
   }

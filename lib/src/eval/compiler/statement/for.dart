@@ -17,6 +17,7 @@ StatementInfo compileForStatement(
   AlwaysReturnType? expectedReturnType,
 ) {
   final parts = s.forLoopParts;
+  final labelNames = ctx.takePendingLoopLabels();
 
   if (parts is ForEachParts) {
     final iterable = compileExpression(parts.iterable, ctx).boxIfNeeded(ctx);
@@ -40,6 +41,7 @@ StatementInfo compileForStatement(
     return macroLoop(
       ctx,
       expectedReturnType,
+      labelNames: labelNames,
       initialization: (ctx) {
         if (parts is ForEachPartsWithDeclaration) {
           final declaredType = parts.loopVariable.type == null
@@ -103,6 +105,7 @@ StatementInfo compileForStatement(
   return macroLoop(
     ctx,
     expectedReturnType,
+    labelNames: labelNames,
     initialization: (ctx) {
       if (parts is ForPartsWithDeclarations) {
         compileVariableDeclarationList(parts.variables, ctx);

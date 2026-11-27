@@ -4,6 +4,10 @@ import 'package:dart_eval/dart_eval_bridge.dart';
 import 'package:dart_eval/src/eval/compiler/builtins.dart';
 import 'package:dart_eval/src/eval/compiler/declaration/declaration.dart';
 import 'package:dart_eval/src/eval/compiler/declaration/field.dart';
+import 'package:dart_eval/src/eval/compiler/extension.dart';
+import 'package:dart_eval/src/eval/compiler/declaration/method.dart'
+    show isUnaryMinus;
+import 'package:dart_eval/src/eval/compiler/declaration/mixin.dart';
 import 'package:dart_eval/src/eval/compiler/model/diagnostic_mode.dart';
 import 'package:dart_eval/src/eval/compiler/model/library.dart';
 import 'package:dart_eval/src/eval/compiler/source.dart';
@@ -123,6 +127,18 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
       _bridgeDeclarations[spec.library] = [enumDef];
     } else {
       libraryDeclarations.add(enumDef);
+    }
+  }
+
+  /// Define a bridged extension (native members on an existing type).
+  /// See [BridgeExtensionDef].
+  @override
+  void defineBridgeExtension(BridgeExtensionDef extensionDef) {
+    final libraryDeclarations = _bridgeDeclarations[extensionDef.library];
+    if (libraryDeclarations == null) {
+      _bridgeDeclarations[extensionDef.library] = [extensionDef];
+    } else {
+      libraryDeclarations.add(extensionDef);
     }
   }
 
@@ -344,6 +360,23 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
       }
     }
 
+    // Extensions are applied by member name, never referenced by their own
+    // name, so they must never be shaken away.
+    final extensionNames = <String>{
+      for (final lib in reachableLibraries)
+        for (final decl in lib.declarations)
+          if (decl.declaration is ExtensionDeclaration ||
+              decl.bridge is BridgeExtensionDef)
+            ...DeclarationOrBridge.nameOf(decl),
+    };
+    if (extensionNames.isNotEmpty) {
+      for (final ids in discoveredIdentifiers.values) {
+        for (final set in ids.values) {
+          set.addAll(extensionNames);
+        }
+      }
+    }
+
     // Resolve the export and import relationship of the libraries
     final visibleDeclarations = _resolveImportsAndExports(
       reachableLibraries,
@@ -373,6 +406,39 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
       for (final lib in reachableLibraries)
         libraryIndexMap[lib]!: {...visibleDeclarations[lib]!},
     };
+
+    // Instance members a class takes from its `with` clause.
+    for (final library in reachableLibraries) {
+      final libraryIndex = libraryIndexMap[library]!;
+      for (final dec in library.declarations) {
+        final cls = dec.declaration;
+        if (cls is! ClassDeclaration || cls.withClause == null) continue;
+        final instance =
+            _instanceDeclarationsMap[libraryIndex]![cls
+                .namePart
+                .typeName
+                .lexeme]!;
+        for (final m in mixinMembersOf(
+          cls,
+          (type) =>
+              resolveMixinType(visibleDeclarationsByIndex[libraryIndex]!, type),
+        )) {
+          if (m is MethodDeclaration) {
+            final n = m.name.lexeme;
+            instance[m.isGetter
+                    ? '$n*g'
+                    : m.isSetter
+                    ? '$n*s'
+                    : n] =
+                m;
+          } else if (m is FieldDeclaration) {
+            for (final f in m.fields.variables) {
+              instance[f.name.lexeme] = f;
+            }
+          }
+        }
+      }
+    }
 
     final declarationTypes = <DeclarationOrBridge, TypeRef>{};
 
@@ -463,6 +529,18 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
             _assignBridgeGlobalValueIndicesForEnum(bridge);
           } else if (bridge is BridgeFunctionDeclaration) {
             _assignBridgeStaticFunctionIndicesForFunction(libraryIndex, bridge);
+          } else if (bridge is BridgeExtensionDef) {
+            final indices = _ctx.bridgeStaticFunctionIndices.putIfAbsent(
+              libraryIndex,
+              () => <String, int>{},
+            );
+            final on = bridge.onType.spec!.name;
+            for (final getter in bridge.getters.keys) {
+              indices['#ext:$on.$getter*g'] = _bridgeStaticFunctionIdx++;
+            }
+            for (final method in bridge.methods.keys) {
+              indices['#ext:$on.$method'] = _bridgeStaticFunctionIdx++;
+            }
           }
         }
       }
@@ -628,6 +706,27 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
       } else if (bridge is BridgeFunctionDeclaration) {
         _topLevelDeclarationsMap[libraryIndex]![bridge.name] =
             DeclarationOrBridge(libraryIndex, bridge: bridge);
+      } else if (bridge is BridgeExtensionDef) {
+        for (final getter in bridge.getters.keys) {
+          (_ctx.extensionMembers['$getter*g'] ??= []).add(
+            ExtensionMemberInfo.bridge(
+              library: libraryIndex,
+              def: bridge,
+              name: getter,
+              getter: true,
+            ),
+          );
+        }
+        for (final method in bridge.methods.keys) {
+          (_ctx.extensionMembers[method] ??= []).add(
+            ExtensionMemberInfo.bridge(
+              library: libraryIndex,
+              def: bridge,
+              name: method,
+              getter: false,
+            ),
+          );
+        }
       }
       return;
     }
@@ -661,7 +760,7 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
         _topLevelGlobalIndices[libraryIndex]![name] = _ctx.globalIndex++;
       }
     } else if (declaration is ClassDeclaration) {
-      final name = declaration.namePart.toString();
+      final name = declaration.namePart.typeName.lexeme;
 
       if (_topLevelDeclarationsMap[libraryIndex]!.containsKey(name)) {
         throw CompileError(
@@ -684,13 +783,22 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
         if (member is MethodDeclaration) {
           var mName = member.name.lexeme;
           if (member.isStatic) {
-            _topLevelDeclarationsMap[libraryIndex]!['$name.$mName'] =
+            // Static getters and setters live next to each other under
+            // `Class.name*g` and `Class.name*s`.
+            final accessor = member.isGetter
+                ? '*g'
+                : member.isSetter
+                ? '*s'
+                : '';
+            _topLevelDeclarationsMap[libraryIndex]!['$name.$mName$accessor'] =
                 DeclarationOrBridge(libraryIndex, declaration: member);
           } else {
             if (member.isGetter) {
               mName += '*g';
             } else if (member.isSetter) {
               mName += '*s';
+            } else if (isUnaryMinus(member)) {
+              mName = 'unary-';
             }
             _instanceDeclarationsMap[libraryIndex]![name]![mName] = member;
           }
@@ -704,7 +812,7 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
 
             for (final field in member.fields.variables) {
               final name =
-                  '${declaration.namePart.toString()}.${field.name.lexeme}';
+                  '${declaration.namePart.typeName.lexeme}.${field.name.lexeme}';
 
               if (_topLevelDeclarationsMap[libraryIndex]!.containsKey(name)) {
                 throw CompileError(
@@ -736,8 +844,24 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
           );
         }
       }
+    } else if (declaration is ExtensionDeclaration) {
+      final name = extensionNameOf(declaration);
+      _topLevelDeclarationsMap[libraryIndex]![name] = DeclarationOrBridge(
+        libraryIndex,
+        declaration: declaration,
+      );
+      for (final member in declaration.body.members) {
+        if (member is! MethodDeclaration || member.isStatic) continue;
+        final info = ExtensionMemberInfo.source(
+          library: libraryIndex,
+          extensionName: name,
+          extension: declaration,
+          member: member,
+        );
+        (_ctx.extensionMembers[info.memberKey] ??= []).add(info);
+      }
     } else if (declaration is EnumDeclaration) {
-      final name = declaration.namePart.toString();
+      final name = declaration.namePart.typeName.lexeme;
 
       if (_topLevelDeclarationsMap[libraryIndex]!.containsKey(name)) {
         throw CompileError(
@@ -787,13 +911,22 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
         if (member is MethodDeclaration) {
           var mName = member.name.lexeme;
           if (member.isStatic) {
-            _topLevelDeclarationsMap[libraryIndex]!['$name.$mName'] =
+            // Static getters and setters live next to each other under
+            // `Class.name*g` and `Class.name*s`.
+            final accessor = member.isGetter
+                ? '*g'
+                : member.isSetter
+                ? '*s'
+                : '';
+            _topLevelDeclarationsMap[libraryIndex]!['$name.$mName$accessor'] =
                 DeclarationOrBridge(libraryIndex, declaration: member);
           } else {
             if (member.isGetter) {
               mName += '*g';
             } else if (member.isSetter) {
               mName += '*s';
+            } else if (isUnaryMinus(member)) {
+              mName = 'unary-';
             }
             _instanceDeclarationsMap[libraryIndex]![name]![mName] = member;
           }
@@ -807,7 +940,7 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
 
             for (final field in member.fields.variables) {
               final name =
-                  '${declaration.namePart.toString()}.${field.name.lexeme}';
+                  '${declaration.namePart.typeName.lexeme}.${field.name.lexeme}';
 
               if (_topLevelDeclarationsMap[libraryIndex]!.containsKey(name)) {
                 throw CompileError(
@@ -885,10 +1018,10 @@ class Compiler implements BridgeDeclarationRegistry, EvalPluginRegistry {
       final declaration = declarationOrBridge.declaration!;
 
       if (declaration is ClassDeclaration) {
-        final name = declaration.namePart.toString();
+        final name = declaration.namePart.typeName.lexeme;
         return TypeRef.cache(_ctx, libraryIndex, name, fileRef: libraryIndex);
       } else if (declaration is EnumDeclaration) {
-        final name = declaration.namePart.toString();
+        final name = declaration.namePart.typeName.lexeme;
         return TypeRef.cache(_ctx, libraryIndex, name, fileRef: libraryIndex);
       } else {
         return null;

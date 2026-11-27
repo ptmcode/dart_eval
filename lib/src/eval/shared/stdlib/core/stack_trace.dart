@@ -91,7 +91,7 @@ class $StackTrace implements StackTrace, $Instance {
           params: [],
           namedParams: [],
         ),
-        isStatic: false,
+        isStatic: true,
       ),
     },
     setters: {},

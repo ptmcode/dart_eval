@@ -27,8 +27,8 @@ void compileConstructorDeclaration(
   List<FieldDeclaration> fields,
 ) {
   final parentName = switch (parent) {
-    ClassDeclaration() => parent.namePart.toString(),
-    EnumDeclaration() => parent.namePart.toString(),
+    ClassDeclaration() => parent.namePart.typeName.lexeme,
+    EnumDeclaration() => parent.namePart.typeName.lexeme,
     Declaration() => throw UnimplementedError(),
   };
 
@@ -268,12 +268,14 @@ void compileConstructorDeclaration(
 
       AlwaysReturnType? mReturnType;
 
-      if ($superInitializer != null) {
-        final constructor0 =
-            ctx.topLevelDeclarationsMap[extendsDecl
-                .sourceLib]!['${extendsType.name}.$constructorName']!;
-        final constructor = constructor0.declaration as ConstructorDeclaration;
+      // The parent's constructor, or null when the parent relies on its
+      // implicit default constructor (which takes no parameters).
+      final constructor0 =
+          ctx.topLevelDeclarationsMap[extendsDecl
+              .sourceLib]!['${extendsType.name}.$constructorName'];
+      final constructor = constructor0?.declaration as ConstructorDeclaration?;
 
+      if ($superInitializer != null && constructor != null) {
         final argsPair = compileArgumentList(
           ctx,
           $superInitializer.argumentList,
@@ -290,18 +292,19 @@ void compileConstructorDeclaration(
         namedArgTypes.addAll(
           namedArgs.map((key, value) => MapEntry(key, value.type)),
         );
-      } else if (superParams.isNotEmpty) {
-        // If there are super parameters, compile without an argument list
-        final constructor0 =
-            ctx.topLevelDeclarationsMap[extendsDecl
-                .sourceLib]!['${extendsType.name}.$constructorName']!;
-        final constructor = constructor0.declaration as ConstructorDeclaration;
+      } else if ($superInitializer == null &&
+          constructor != null &&
+          (superParams.isNotEmpty ||
+              constructor.parameters.parameters.isNotEmpty)) {
+        // Implicit `super()` or super parameters: compile the parent's
+        // arguments (its default values included) without an argument list.
         final argsPair = compileSuperParams(
           ctx,
           constructor.parameters.parameters,
           constructor,
           superParams: superParams,
           source: $superInitializer,
+          decLibrary: extendsDecl.sourceLib,
         );
         final args = argsPair.first;
         final namedArgs = argsPair.second;
@@ -389,6 +392,9 @@ void compileConstructorDeclaration(
         SetObjectPropertyImpl.length,
       );
       usedNames.add(init.fieldName.name);
+    } else if (init is AssertInitializer) {
+      // `assert(...)` in an initializer list only checks in debug builds; like
+      // assert statements it is not evaluated here.
     } else {
       throw CompileError('${init.runtimeType} initializer is not supported');
     }
@@ -481,8 +487,8 @@ void compileDefaultConstructor(
   List<FieldDeclaration> fields,
 ) {
   final parentName = switch (parent) {
-    ClassDeclaration() => parent.namePart.toString(),
-    EnumDeclaration() => parent.namePart.toString(),
+    ClassDeclaration() => parent.namePart.typeName.lexeme,
+    EnumDeclaration() => parent.namePart.typeName.lexeme,
     Declaration() => throw UnimplementedError(),
   };
 
@@ -542,6 +548,23 @@ void compileDefaultConstructor(
       );
 
       AlwaysReturnType? mReturnType;
+
+      final parentCtor = ctx
+          .topLevelDeclarationsMap[extendsDecl
+              .sourceLib]!['${extendsType.name}.$constructorName']
+          ?.declaration;
+      if (parentCtor is ConstructorDeclaration &&
+          parentCtor.parameters.parameters.isNotEmpty) {
+        final argsPair = compileSuperParams(
+          ctx,
+          parentCtor.parameters.parameters,
+          parentCtor,
+        );
+        argTypes.addAll(argsPair.first.map((e) => e.type).toList());
+        namedArgTypes.addAll(
+          argsPair.second.map((key, value) => MapEntry(key, value.type)),
+        );
+      }
 
       final method = IdentifierReference(
         null,

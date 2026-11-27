@@ -535,7 +535,7 @@ class $List<E> implements List<E>, $Instance {
             BridgeParameter(
               'test',
               BridgeTypeAnnotation(
-                BridgeTypeRef(CoreTypes.bool, []),
+                BridgeTypeRef(CoreTypes.function, []),
                 nullable: false,
               ),
               false,
@@ -563,7 +563,7 @@ class $List<E> implements List<E>, $Instance {
             BridgeParameter(
               'test',
               BridgeTypeAnnotation(
-                BridgeTypeRef(CoreTypes.bool, []),
+                BridgeTypeRef(CoreTypes.function, []),
                 nullable: false,
               ),
               false,

@@ -254,7 +254,11 @@ Variable _typeTest(CompilerContext ctx, TypeAnnotation? patType, Variable V) {
   final slot = patType != null
       ? TypeRef.fromAnnotation(ctx, ctx.library, patType)
       : CoreTypes.dynamic.ref(ctx);
+  return patternTypeTest(ctx, slot, V);
+}
 
+/// `V is slot`, folded to `true` when the static type already guarantees it.
+Variable patternTypeTest(CompilerContext ctx, TypeRef slot, Variable V) {
   V.inferType(ctx, slot);
   if (V.type.isAssignableTo(ctx, slot, forceAllowDynamic: false)) {
     return BuiltinValue(boolval: true).push(ctx);

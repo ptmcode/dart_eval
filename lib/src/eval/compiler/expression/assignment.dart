@@ -1,18 +1,35 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
-import 'package:dart_eval/src/eval/compiler/builtins.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
+import 'package:dart_eval/src/eval/compiler/expression/binary.dart';
 import 'package:dart_eval/src/eval/compiler/expression/expression.dart';
 import 'package:dart_eval/src/eval/compiler/helpers/invoke.dart';
-import 'package:dart_eval/src/eval/compiler/macros/branch.dart';
-import 'package:dart_eval/src/eval/compiler/statement/statement.dart';
 import 'package:dart_eval/src/eval/compiler/variable.dart';
 
 Variable compileAssignmentExpression(
   AssignmentExpression e,
-  CompilerContext ctx,
-) {
-  final L = compileExpressionAsReference(e.leftHandSide, ctx);
+  CompilerContext ctx, {
+  Variable? cascadeTarget,
+}) {
+  final L = compileExpressionAsReference(
+    e.leftHandSide,
+    ctx,
+    cascadeTarget: cascadeTarget,
+  );
+
+  if (e.operator.type == TokenType.QUESTION_QUESTION_EQ) {
+    // `a ??= b` evaluates `b` (and assigns it) only when `a` is null, and the
+    // expression's value is `a` after that.
+    return compileShortCircuitWith(ctx, L.getValue(ctx), (ctx) {
+      final R = compileExpression(
+        e.rightHandSide,
+        ctx,
+        L.resolveType(ctx, forSet: true),
+      ).boxIfNeeded(ctx);
+      return L.setValue(ctx, R);
+    }, '??');
+  }
+
   final R = compileExpression(
     e.rightHandSide,
     ctx,
@@ -24,23 +41,6 @@ Variable compileAssignmentExpression(
         ? R.boxIfNeeded(ctx)
         : R;
     return L.setValue(ctx, set);
-  } else if (e.operator.type.binaryOperatorOfCompoundAssignment ==
-      TokenType.QUESTION_QUESTION) {
-    late Variable result;
-    macroBranch(
-      ctx,
-      null,
-      condition: (ctx) {
-        return L.getValue(ctx).invoke(ctx, '==', [
-          BuiltinValue().push(ctx),
-        ]).result;
-      },
-      thenBranch: (ctx, rt) {
-        result = L.setValue(ctx, R.boxIfNeeded(ctx));
-        return StatementInfo(-1);
-      },
-    );
-    return result;
   } else {
     final method = e.operator.type.binaryOperatorOfCompoundAssignment!.lexeme;
     final V = L.getValue(ctx);

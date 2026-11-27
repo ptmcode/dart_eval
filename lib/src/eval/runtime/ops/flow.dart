@@ -187,6 +187,13 @@ class Return implements EvcOp {
       runtime.returnValue = runtime.frame[_location];
     } else if (_location == -1 || _location == -3) {
       runtime.returnValue = null;
+    } else if (_location == -4 || _location <= -5) {
+      // `return` inside a `try` that has a `finally`: the finally block runs
+      // first and then returns the value (see the end of the finally block).
+      runtime.returnValue = _location == -4
+          ? null
+          : runtime.frame[-5 - _location];
+      runtime.catchControlFlowOutcome = 1;
     } else {
       if (runtime.rethrowException != null) {
         runtime.$throw(runtime.rethrowException!);

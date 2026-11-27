@@ -56,6 +56,45 @@ class $Set<E> implements Set<E>, $Instance {
         ),
         isStatic: false,
       ),
+      'containsAll': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'other',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.iterable)),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.bool)),
+        ),
+        isStatic: false,
+      ),
+      'removeWhere': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'test',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
+      'retainWhere': BridgeMethodDef(
+        BridgeFunctionDef(
+          params: [
+            BridgeParameter(
+              'test',
+              BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.function, [])),
+              false,
+            ),
+          ],
+          returns: BridgeTypeAnnotation(BridgeTypeRef(CoreTypes.voidType)),
+        ),
+        isStatic: false,
+      ),
       'addAll': BridgeMethodDef(
         BridgeFunctionDef(
           params: [
@@ -253,6 +292,12 @@ class $Set<E> implements Set<E>, $Instance {
         return __add;
       case 'addAll':
         return __addAll;
+      case 'containsAll':
+        return __containsAll;
+      case 'removeWhere':
+        return __removeWhere;
+      case 'retainWhere':
+        return __retainWhere;
       case 'contains':
         return __contains;
       case 'remove':
@@ -280,7 +325,45 @@ class $Set<E> implements Set<E>, $Instance {
 
   static $Value? _add(Runtime runtime, $Value? target, List<$Value?> args) {
     final value = args[0]!;
-    (target!.$value as Set).add(value);
+    return $bool((target!.$value as Set).add(value));
+  }
+
+  static const $Function __containsAll = $Function(_containsAll);
+
+  static $Value? _containsAll(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final set = target!.$value as Set;
+    return $bool((args[0]!.$value as Iterable).every(set.contains));
+  }
+
+  static const $Function __removeWhere = $Function(_removeWhere);
+
+  static $Value? _removeWhere(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final test = args[0] as EvalCallable;
+    (target!.$value as Set).removeWhere(
+      (e) => test.call(runtime, null, [e as $Value?])!.$value as bool,
+    );
+    return null;
+  }
+
+  static const $Function __retainWhere = $Function(_retainWhere);
+
+  static $Value? _retainWhere(
+    Runtime runtime,
+    $Value? target,
+    List<$Value?> args,
+  ) {
+    final test = args[0] as EvalCallable;
+    (target!.$value as Set).retainWhere(
+      (e) => test.call(runtime, null, [e as $Value?])!.$value as bool,
+    );
     return null;
   }
 

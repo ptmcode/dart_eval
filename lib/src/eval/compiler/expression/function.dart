@@ -32,6 +32,9 @@ Variable compileFunctionExpression(
   final ctxSaveState = ctx.saveState();
   final sfo = ctx.scopeFrameOffset;
   ctx.resetStack();
+  // A `return` in this function belongs to it, not to a `try` around it.
+  final outerTryFinallyDepth = ctx.tryFinallyDepth;
+  ctx.tryFinallyDepth = 0;
 
   final existingAllocs = 1 + (e.parameters?.parameters.length ?? 0);
   ctx.beginAllocScope(existingAllocLen: existingAllocs, closure: true);
@@ -130,6 +133,7 @@ Variable compileFunctionExpression(
   ctx.rewriteOp(jumpOver, JumpConstant.make(ctx.out.length), 0);
 
   ctx.restoreState(ctxSaveState);
+  ctx.tryFinallyDepth = outerTryFinallyDepth;
   ctx.scopeFrameOffset = sfo;
 
   final positional =

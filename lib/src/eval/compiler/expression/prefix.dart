@@ -39,6 +39,21 @@ Variable compilePrefixExpression(
 
   if (method == '-' &&
       V.type != CoreTypes.int.ref(ctx) &&
+      V.type != CoreTypes.double.ref(ctx) &&
+      V.type != CoreTypes.num.ref(ctx) &&
+      V.type != CoreTypes.dynamic.ref(ctx)) {
+    // A user-defined `operator -()`.
+    return V.invoke(ctx, 'unary-', []).result;
+  }
+  if (method == '-' &&
+      (V.type == CoreTypes.num.ref(ctx) ||
+          V.type == CoreTypes.dynamic.ref(ctx))) {
+    // Statically unknown number: multiplying by -1 keeps ints ints and
+    // doubles doubles (and the sign of a zero double).
+    return V.invoke(ctx, '*', [BuiltinValue(intval: -1).push(ctx)]).result;
+  }
+  if (method == '-' &&
+      V.type != CoreTypes.int.ref(ctx) &&
       V.type != CoreTypes.double.ref(ctx)) {
     throw CompileError(
       'Unary prefix "-" is currently only supported for ints and doubles (type: ${V.type})',
@@ -53,6 +68,11 @@ Variable compilePrefixExpression(
 
   if (method == "!") {
     return V.invoke(ctx, method, []).result;
+  }
+
+  if (V.type == CoreTypes.double.ref(ctx)) {
+    // `0.0 - x` would turn `-(0.0)` into +0.0; multiplying keeps the sign.
+    return V.invoke(ctx, '*', [BuiltinValue(doubleval: -1.0).push(ctx)]).result;
   }
 
   return _zeroForType(V.type, ctx).push(ctx).invoke(ctx, method, [V]).result;

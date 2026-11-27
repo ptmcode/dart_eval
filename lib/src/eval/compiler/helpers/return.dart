@@ -18,7 +18,7 @@ StatementInfo doReturn(
       final completer = ctx.lookupLocal('#completer')!;
       ctx.pushOp(ReturnAsync.make(-1, completer.scopeFrameOffset), Return.LEN);
     } else {
-      ctx.pushOp(Return.make(-1), Return.LEN);
+      ctx.pushOp(Return.make(ctx.tryFinallyDepth > 0 ? -4 : -1), Return.LEN);
     }
   } else {
     if (isAsync) {
@@ -80,7 +80,14 @@ StatementInfo doReturn(
     } else {
       value0 = value0.boxIfNeeded(ctx);
     }
-    ctx.pushOp(Return.make(value.scopeFrameOffset), Return.LEN);
+    ctx.pushOp(
+      Return.make(
+        ctx.tryFinallyDepth > 0
+            ? -5 - value.scopeFrameOffset
+            : value.scopeFrameOffset,
+      ),
+      Return.LEN,
+    );
   }
 
   return StatementInfo(-1, willAlwaysReturn: true);

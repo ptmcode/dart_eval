@@ -3,6 +3,7 @@ import 'package:dart_eval/dart_eval_bridge.dart';
 import 'package:dart_eval/src/eval/compiler/builtins.dart';
 import 'package:dart_eval/src/eval/compiler/collection/list.dart';
 import 'package:dart_eval/src/eval/compiler/context.dart';
+import 'package:dart_eval/src/eval/compiler/extension.dart';
 import 'package:dart_eval/src/eval/compiler/expression/function.dart';
 import 'package:dart_eval/src/eval/compiler/reference.dart';
 import 'package:dart_eval/src/eval/compiler/type.dart';
@@ -76,6 +77,16 @@ class Variable {
   String? name;
   int? frameIndex;
 
+  bool _isBoxableCoreType(CompilerContext ctx) =>
+      type == CoreTypes.int.ref(ctx) ||
+      type == CoreTypes.num.ref(ctx) ||
+      type == CoreTypes.double.ref(ctx) ||
+      type == CoreTypes.bool.ref(ctx) ||
+      type == CoreTypes.list.ref(ctx) ||
+      type == CoreTypes.map.ref(ctx) ||
+      type == CoreTypes.set.ref(ctx) ||
+      type == CoreTypes.string.ref(ctx);
+
   /// Boxes the variable, if it isn't yet. Does nothing with a dynamic
   /// type. Pushes a proper operator to box this value on the frame, and
   /// returns this instance with the type marked as boxed.
@@ -102,7 +113,8 @@ class Variable {
     } else if (type == CoreTypes.bool.ref(ctx)) {
       ctx.pushOp(BoxBool.make(scopeFrameOffset), BoxBool.LEN);
     } else if (type == CoreTypes.list.ref(ctx)) {
-      if (!type.specifiedTypeArgs[0].boxed) {
+      if (type.specifiedTypeArgs.isNotEmpty &&
+          !type.specifiedTypeArgs[0].boxed) {
         v2 = boxListContents(ctx, this);
       }
       ctx.pushOp(BoxList.make(v2.scopeFrameOffset), BoxList.LEN);
@@ -230,6 +242,15 @@ class Variable {
       ctx.pushOp(PushRuntimeType.make(scopeFrameOffset), PushRuntimeType.LEN);
       return Variable.alloc(ctx, CoreTypes.type.ref(ctx));
     }
+    final extensionGetter = findExtensionMember(ctx, type, name, getter: true);
+    if (extensionGetter != null) {
+      return compileExtensionGetterCall(ctx, extensionGetter, this);
+    }
+    if (!boxed && _isBoxableCoreType(ctx)) {
+      // Property access goes through the object model, so a raw (unboxed)
+      // value such as a literal must be wrapped first.
+      return boxIfNeeded(ctx).getProperty(ctx, name, source: source);
+    }
     final fieldType =
         TypeRef.lookupFieldType(
           ctx,
@@ -247,7 +268,13 @@ class Variable {
       final fieldDeclaration =
           ctx.instanceDeclarationsMap[actualType.file]?[actualType.name]?[name];
       final isBridge = declaration?.isBridge ?? true;
-      if (!isBridge && fieldDeclaration != null) {
+      // A plain method read as a value is a tear-off; it has no field slot,
+      // so it takes the dynamic path, which binds it to this object.
+      final isMethodTearOff =
+          fieldDeclaration is MethodDeclaration &&
+          !fieldDeclaration.isGetter &&
+          !fieldDeclaration.isSetter;
+      if (!isBridge && fieldDeclaration != null && !isMethodTearOff) {
         final offset = DeferredOrOffset(
           file: actualType.file,
           className: actualType.name,
